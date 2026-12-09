@@ -4,6 +4,25 @@ import pandas as pd
 from PIL import Image
 import io, base64, json, psycopg2, hashlib, os, re, urllib.parse
 from datetime import datetime
+from zoneinfo import ZoneInfo
+
+COUNTRY_TZ = {
+    "🇰🇪 Kenya (MoH / SHA / KMHFL)": "Africa/Nairobi",
+    "🇺🇬 Uganda (MoH Uganda)": "Africa/Kampala",
+    "🇹🇿 Tanzania (Wizara ya Afya)": "Africa/Dar_es_Salaam",
+    "🇳🇬 Nigeria (FMoH)": "Africa/Lagos",
+    "🇿🇦 South Africa (NDoH)": "Africa/Johannesburg",
+    "🇬🇧 UK (NHS)": "Europe/London",
+    "🇺🇸 USA (CDC / Clinical)": "America/New_York",
+    "🇮🇳 India (MoHFW)": "Asia/Kolkata",
+    "🇨🇳 China (NHC)": "Asia/Shanghai",
+    "🇨🇦 Canada (Health Canada)": "America/Toronto"
+}
+
+def local_now():
+    tz_name = st.session_state.get("active_tz", "Africa/Nairobi")
+    return datetime.now(ZoneInfo(tz_name))
+    
 
 st.set_page_config(page_title="AI Brain Health — Private Hospital & Clinical System", page_icon="🏥", layout="wide")
 
