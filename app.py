@@ -92,7 +92,7 @@ def init_db():
     c.execute("CREATE TABLE IF NOT EXISTS hospital_master_archive (id INTEGER PRIMARY KEY AUTOINCREMENT, facility_id TEXT, facility_name TEXT, rec_date TEXT, rec_time TEXT, category TEXT, subject_name TEXT, details TEXT, amount_or_qty TEXT, recorded_by TEXT)")
     conn.commit()
     conn.close()
-    def register_hospital_owner(h_code, h_name, owner_name, lid, pw, pin, secret_key, av):
+def register_hospital_owner(h_code, h_name, owner_name, lid, pw, pin, secret_key, av):
     conn = sqlite3.connect("hospital_emr_enterprise.db")
     c = conn.cursor()
     hc = h_code.upper().strip()
