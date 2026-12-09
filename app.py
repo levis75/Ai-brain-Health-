@@ -343,21 +343,7 @@ with tab1:
                             break
                         except Exception:
                             continue
-
-                triage_prompt = f"""
-                You are an Emergency & Rural Clinical Triage AI supporting {st.session_state.h_facility} in {h_country} ({care_setting}). Language: {h_lang}.
-                Input Name: "{pat_name_in}" | Age/Sex: "{pat_age_sex}" | Patient Symptoms / Voice Transcript: "{pat_symptoms_txt}"
-                Past Facility Record: "{hist_note}"
-                Visual Skin/Wound Findings: "{visual_report}"
-
-                TASKS:
-                1. Extract the patient's full name if spoken in the transcript (if none, use "{pat_name_in or 'Unidentified Patient'}").
-                2. Assess Urgency strictly as one of: "🚨 EMERGENCY RED-FLAG (HATARI - DHARURA)", "⚠️ URGENT (HARAKA)", or "✅ ROUTINE (KAWAIDA)".
-                3. Identify any Red-Flag danger signs requiring immediate emergency care.
-                4. Prepare a concise Pre-Arrival Briefing for the Doctor (suspected differential possibilities—at least 3 possibilities, recommended lab/clinical checks, and rural referral advice if in a rural clinic).
-                5. Provide a polite message to the patient in {h_lang} telling them their details are saved and directing them to see the doctor for final confirmation.
-                6. Follow strict safety: never prescribe infant doses or personalized drug dosages; remind clinician to verify labels.
-                Return ONLY valid JSON:
+                triage_prompt = f"You are an Emergency and Rural Clinical Triage AI supporting {st.session_state.h_facility} in {h_country} ({care_setting}). Language: {h_lang}. Input Name: '{pat_name_in}' | Age/Sex: '{pat_age_sex}' | Patient Symptoms: '{pat_symptoms_txt}'. Past Facility Record: '{hist_note}'. Visual Findings: '{visual_report}'. TASKS: 1. Extract patient full name if spoken (else use '{pat_name_in or 'Unidentified Patient'}'). 2. Assess Urgency strictly as one of: 'EMERGENCY RED-FLAG (HATARI - DHARURA)', 'URGENT (HARAKA)', or 'ROUTINE (KAWAIDA)'. 3. Identify Red-Flag danger signs. 4. Prepare a concise Pre-Arrival Briefing for the Doctor (at least 3 differential possibilities, recommended lab checks, and rural referral advice if applicable). 5. Provide a polite message to the patient in {h_lang} telling them their details are saved and directing them to see the doctor for final confirmation. 6. Never prescribe infant doses or personalized drug dosages; remind clinician to verify labels. Return ONLY valid JSON: {{\"extracted_name\": \"Name\", \"urgency\": \"Level\", \"doctor_brief\": \"Brief...\", \"patient_message\": \"Message...\"}}"
 with tab2:
     st.subheader("👨‍⚕️ Ujumbe wa Kabla ya Mgonjwa Kuingia & Uamuzi wa Mwisho wa Daktari")
     st.caption("Daktari anaona muhtasari wa AI na historia ya mgonjwa kabla hajafika mlangoni, kisha anazungumza au kuandika uamuzi wake wa mwisho.")
