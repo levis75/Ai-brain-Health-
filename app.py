@@ -29,12 +29,6 @@ h1, h2 {
 }
 [data-testid="stAlert"] p, [data-testid="stAlert"] span, [data-testid="stAlert"] div { color: #0F172A !important; font-weight: 600 !important; }
 input, textarea, select { background-color: #FFFFFF !important; color: #000000 !important; -webkit-text-fill-color: #000000 !important; font-weight: 600 !important; }
-}
-    background-color: rgba(15, 23, 42, 0.95) !important;
-    border: 1px solid #38BDF8 !important;
-    color: #F8FAFC !important;
-}
-input, textarea { background-color: #1E293B !important; color: #FFFFFF !important; }
 div.stButton > button {
     background: linear-gradient(135deg, #059669 0%, #0284C7 50%, #0D9488 100%);
     color: #FFFFFF !important;
@@ -88,7 +82,12 @@ def init_db():
     c = conn.cursor()
     c.execute("CREATE TABLE IF NOT EXISTS hospitals (hospital_code TEXT PRIMARY KEY, hospital_name TEXT, owner_name TEXT, owner_login_id TEXT, secret_key_hash TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS staff_v2 (login_id TEXT PRIMARY KEY, full_name TEXT, hospital_code TEXT, facility_name TEXT, role_title TEXT, password_hash TEXT, pin_hash TEXT, avatar_b64 TEXT, is_owner INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1)")
-    c.execute("CREATE TABLE IF NOT EXISTS patient_visits (id INTEGER PRIMARY KEY AUTOINCREMENT, facility_id TEXT, visit_date TEXT, patient_op_no TEXT, patient_name TEXT, age_sex TEXT, location_type TEXT, symptoms_reported TEXT, urgency_level TEXT, ai_triage_summary TEXT, visual_findings TEXT, doctor_final_decision TEXT, prescription_notes TEXT, status TEXT, total_bill REAL DEFAULT 0, amount_paid REAL DEFAULT 0, balance_due REAL DEFAULT 0, payment_method TEXT DEFAULT 'Cash')")
+    c.execute("CREATE TABLE IF NOT EXISTS patient_visits (id INTEGER PRIMARY KEY AUTOINCREMENT, facility_id TEXT, visit_date TEXT, patient_op_no TEXT, patient_name TEXT, age_sex TEXT, location_type TEXT, symptoms_reported TEXT, urgency_level TEXT, ai_triage_summary TEXT, visual_findings TEXT, doctor_final_decision TEXT, prescription_notes TEXT, status TEXT, total_bill REAL DEFAULT 0, amount_paid REAL DEFAULT 0, balance_due REAL DEFAULT 0, payment_method TEXT DEFAULT 'Cash', ward_status TEXT DEFAULT 'Outpatient (Alitibiwa na Kuondoka)')")
+    for col_def in ["total_bill REAL DEFAULT 0", "amount_paid REAL DEFAULT 0", "balance_due REAL DEFAULT 0", "payment_method TEXT DEFAULT 'Cash'", "ward_status TEXT DEFAULT 'Outpatient (Alitibiwa na Kuondoka)'"]:
+        try:
+            c.execute(f"ALTER TABLE patient_visits ADD COLUMN {col_def}")
+        except Exception:
+            pass
     c.execute("CREATE TABLE IF NOT EXISTS visitors_log (id INTEGER PRIMARY KEY AUTOINCREMENT, facility_id TEXT, visit_date TEXT, time_in TEXT, time_out TEXT, visitor_name TEXT, id_or_phone TEXT, purpose TEXT, person_visited TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS pharmacy_stock (id INTEGER PRIMARY KEY AUTOINCREMENT, facility_id TEXT, entry_date TEXT, entry_time TEXT, drug_name TEXT, action_type TEXT, qty_changed INTEGER, notes TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS hospital_master_archive (id INTEGER PRIMARY KEY AUTOINCREMENT, facility_id TEXT, facility_name TEXT, rec_date TEXT, rec_time TEXT, category TEXT, subject_name TEXT, details TEXT, amount_or_qty TEXT, recorded_by TEXT)")
@@ -177,23 +176,23 @@ def create_patient_visit(fid, op_no, pname, agesex, loc, symp, urg, ai_sum, vis_
     conn = sqlite3.connect("hospital_emr_enterprise.db")
     c = conn.cursor()
     vdate = datetime.now().strftime("%Y-%m-%d %H:%M")
-    c.execute("INSERT INTO patient_visits (facility_id, visit_date, patient_op_no, patient_name, age_sex, location_type, symptoms_reported, urgency_level, ai_triage_summary, visual_findings, doctor_final_decision, prescription_notes, status, total_bill, amount_paid, balance_due, payment_method) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 'Pending')", (fid, vdate, op_no, pname, agesex, loc, symp, urg, ai_sum, vis_find, "Pending Doctor Review", "", "Waiting for Doctor"))
+    c.execute("INSERT INTO patient_visits (facility_id, visit_date, patient_op_no, patient_name, age_sex, location_type, symptoms_reported, urgency_level, ai_triage_summary, visual_findings, doctor_final_decision, prescription_notes, status, total_bill, amount_paid, balance_due, payment_method, ward_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 'Pending', 'Waiting')", (fid, vdate, op_no, pname, agesex, loc, symp, urg, ai_sum, vis_find, "Pending Doctor Review", "", "Waiting for Doctor"))
     conn.commit()
     conn.close()
 
 def get_all_visits(fid):
     conn = sqlite3.connect("hospital_emr_enterprise.db")
     c = conn.cursor()
-    c.execute("SELECT id, visit_date, patient_op_no, patient_name, age_sex, location_type, symptoms_reported, urgency_level, ai_triage_summary, visual_findings, doctor_final_decision, prescription_notes, status, total_bill, amount_paid, balance_due, payment_method FROM patient_visits WHERE facility_id=? ORDER BY id DESC", (fid,))
+    c.execute("SELECT id, visit_date, patient_op_no, patient_name, age_sex, location_type, symptoms_reported, urgency_level, ai_triage_summary, visual_findings, doctor_final_decision, prescription_notes, status, total_bill, amount_paid, balance_due, payment_method, ward_status FROM patient_visits WHERE facility_id=? ORDER BY id ASC", (fid,))
     rows = c.fetchall()
     conn.close()
     return rows
 
-def complete_doctor_signoff(visit_id, fid, final_dec, rx_notes, t_bill, a_paid, p_method):
+def complete_doctor_signoff(visit_id, fid, final_dec, rx_notes, t_bill, a_paid, p_method, w_stat):
     bal = max(0.0, float(t_bill) - float(a_paid))
     conn = sqlite3.connect("hospital_emr_enterprise.db")
     c = conn.cursor()
-    c.execute("UPDATE patient_visits SET doctor_final_decision=?, prescription_notes=?, status='Completed & Signed Off', total_bill=?, amount_paid=?, balance_due=?, payment_method=? WHERE id=? AND facility_id=?", (final_dec, rx_notes, float(t_bill), float(a_paid), bal, p_method, visit_id, fid))
+    c.execute("UPDATE patient_visits SET doctor_final_decision=?, prescription_notes=?, status='Completed & Signed Off', total_bill=?, amount_paid=?, balance_due=?, payment_method=?, ward_status=? WHERE id=? AND facility_id=?", (final_dec, rx_notes, float(t_bill), float(a_paid), bal, p_method, w_stat, visit_id, fid))
     conn.commit()
     conn.close()
 
@@ -227,7 +226,7 @@ def signout_visitor(vid, fid):
 def get_visitors(fid):
     conn = sqlite3.connect("hospital_emr_enterprise.db")
     c = conn.cursor()
-    c.execute("SELECT id, visit_date, time_in, time_out, visitor_name, id_or_phone, purpose, person_visited FROM visitors_log WHERE facility_id=? ORDER BY id DESC", (fid,))
+    c.execute("SELECT id, visit_date, time_in, time_out, visitor_name, id_or_phone, purpose, person_visited FROM visitors_log WHERE facility_id=? ORDER BY id ASC", (fid,))
     rows = c.fetchall()
     conn.close()
     return rows
@@ -244,7 +243,7 @@ def log_drug_stock(fid, drug_name, action_type, qty, supplier_or_notes):
 def get_drug_stock(fid):
     conn = sqlite3.connect("hospital_emr_enterprise.db")
     c = conn.cursor()
-    c.execute("SELECT id, entry_date, entry_time, drug_name, action_type, qty_changed, notes FROM pharmacy_stock WHERE facility_id=? ORDER BY id DESC", (fid,))
+    c.execute("SELECT id, entry_date, entry_time, drug_name, action_type, qty_changed, notes FROM pharmacy_stock WHERE facility_id=? ORDER BY id ASC", (fid,))
     rows = c.fetchall()
     conn.close()
     return rows
@@ -260,7 +259,7 @@ def add_master_record(fid, facility, category, subject_name, details, amount_or_
 def get_master_records(fid):
     conn = sqlite3.connect("hospital_emr_enterprise.db")
     c = conn.cursor()
-    c.execute("SELECT id, facility_name, rec_date, rec_time, category, subject_name, details, amount_or_qty, recorded_by FROM hospital_master_archive WHERE facility_id=? ORDER BY id DESC", (fid,))
+    c.execute("SELECT id, facility_name, rec_date, rec_time, category, subject_name, details, amount_or_qty, recorded_by FROM hospital_master_archive WHERE facility_id=? ORDER BY id ASC", (fid,))
     rows = c.fetchall()
     conn.close()
     return rows
@@ -303,7 +302,7 @@ if not st.session_state.health_logged_in:
         o_name = st.text_input("👤 Jina Kamili la Mmiliki wa Hospitali:")
         o_id = st.text_input("📧 Email au Simu ya Mmiliki:")
         o_pw = st.text_input("🔒 Password ya Kuingia:", type="password")
-        o_pin = st.text_input("🛡️ Recovery PIN (4-6 digits):", max_chars=6)
+        o_pin = st.text_input("🛡️ Recovery PIN (4-6 digits):", max_chars=6, key="o_pin")
         o_av = st.file_uploader("📸 Optional: Nembo ya Hospitali / Picha:", type=["jpg", "jpeg", "png", "webp"], key="o_av")
         if st.button("✅ Sajili Hospitali & Funga Mfumo kwa Siri Yako", use_container_width=True):
             if o_hname and o_hcode and len(o_secret) >= 4 and o_name and o_id and len(o_pw) >= 4 and len(o_pin) >= 4:
@@ -424,14 +423,15 @@ if waiting_patients:
     else:
         st.info(f"🔔 **Ujumbe kwa Daktari:** Kuna wagonjwa **{len(waiting_patients)}** wamejisajili na kuchujwa na AI wakisubiri uamuzi wako wa mwisho kwenye **Tab 2**.")
 
-tab1, tab2, tab3, tab4, tab5, tab6, tab7 = st.tabs([
+tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8 = st.tabs([
     "🎙️ 1. Express Patient Intake & Kamera",
-    "👨‍⚕️ 2. Doctor Alert, Uamuzi & Malipo",
+    "👨‍⚕️ 2. Doctor Alert, Wodi & Malipo",
     "📊 3. Patients Excel EMR",
     "🩺 4. Ushauri wa Kliniki",
     "🚪 5. Daftari la Wageni",
     "💊 6. Bohari ya Dawa",
-    "🏛️ 7. Rekodi Zote za Hospitali"
+    "🏛️ 7. Rekodi Zote za Hospitali",
+    "🧮 8. Hesabu & Ripoti ya Siku"
 ])
 
 with tab1:
@@ -460,17 +460,6 @@ with tab1:
     pat_symptoms_txt = st.text_area("✍️ Maelezo ya Dalili / Malalamiko ya Mgonjwa:", value=st.session_state.get("captured_voice_text", ""), height=95)
     st.markdown("##### 📸 Njia ya 2: Kamera ya Kuchunguza Vidonda, Upele, au Dalili za Ngozi (Optional)")
     wound_photo = st.file_uploader("📷 Piga / Pakia Picha ya Kidonda au Sehemu Yenye Tatizo:", type=["jpg", "jpeg", "png", "webp"])
-
-    if st.button("⚡ Changanua Dalili, Tuma Tahadhari Kwa Daktari & Hifadhi Kwenye Foleni", use_container_width=True):
-        if not pat_symptoms_txt.strip() and not wound_photo:
-            st.warning("⚠️ Tafadhali rekodi sauti, andika dalili, au pakia picha ya kidonda kwanza.")
-        else:
-            with st.spinner("🧠 AI inachambua dalili za hatari, historia ya nyuma, na kutuma ujumbe kwa daktari..."):
-                past_history = [v for v in all_hospital_visits if (pat_name_in.strip() and pat_name_in.lower().strip() in v[3].lower()) or (pat_op_no.strip() in v[2])]
-                hist_note = f"Patient has {len(past_history)} previous visit(s). Last visit ({past_history[0][1]}): {past_history[0][6]} -> Doctor Decision: {past_history[0][10]}" if past_history else "First recorded visit in this facility."
-
-                visual_report = "No image uploaded."
-    wound_photo = st.file_uploader("📷 Piga / Pakia Picha ya Kidonda au Sehemu Yenye Tatizo:", type=["jpg", "jpeg", "png", "webp"])
     if wound_photo is not None:
         st.image(wound_photo, caption="📸 Picha Iliyopigwa / Kupakiwa ya Mgonjwa", width=320)
 
@@ -480,13 +469,14 @@ with tab1:
         else:
             with st.spinner("🧠 AI inachambua picha, dalili za hatari, na kutuma ujumbe kwa daktari..."):
                 past_history = [v for v in all_hospital_visits if (pat_name_in.strip() and pat_name_in.lower().strip() in v[3].lower()) or (pat_op_no.strip() in v[2])]
-                hist_note = f"Patient has {len(past_history)} previous visit(s). Last visit ({past_history[0][1]}): {past_history[0][6]} -> Doctor Decision: {past_history[0][10]}" if past_history else "First recorded visit in this facility."
+                hist_note = f"Patient has {len(past_history)} previous visit(s). Last visit ({past_history[-1][1]}): {past_history[-1][6]} -> Doctor Decision: {past_history[-1][10]}" if past_history else "First recorded visit in this facility."
 
                 visual_report = "No image uploaded."
                 if wound_photo is not None:
                     b64_w = process_img(wound_photo)
-                    vis_prompt = f"You are a Clinical Visual Decision-Support Assistant in {h_country} ({care_setting}). Language: {h_lang}. Patient Symptoms: {pat_symptoms_txt or 'Visual inspection requested'}. RULES: 1. First explicitly describe the specific visual features observed in the image (color, borders, swelling, texture, location). 2. Use hedging language ('resembles', 'shares characteristics with') and list at least 3 distinct possibilities. 3. List at least 3 general clinical next steps/options for the doctor. 4. Advise verifying physical medication labels and state infant/personalized dosing is not provided. Respond in {h_lang}."
+                    vis_prompt = f"You are a Clinical Visual Decision-Support Assistant in {h_country} ({care_setting}). Language: {h_lang}. Patient Symptoms: {pat_symptoms_txt or 'Visual inspection requested'}. RULES: 1. First explicitly describe the specific visual features observed in the image. 2. Use hedging language and list at least 3 distinct possibilities. 3. List at least 3 general clinical next steps/options for the doctor. 4. Advise verifying physical medication labels and state infant/personalized dosing is not provided. Respond in {h_lang}."
                     vision_success = False
+                    last_err_msg = ""
                     for m_id in ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"]:
                         try:
                             vr = client.chat.completions.create(model=m_id, messages=[{"role": "user", "content": [{"type": "text", "text": vis_prompt}, {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_w}"}}]}], temperature=0.2, max_tokens=1100)
@@ -525,8 +515,9 @@ with tab1:
             st.markdown(st.session_state.last_vis_rep)
         with st.expander("📋 Muhtasari Uliotumwa Kwa Daktari (Pre-Arrival Doctor Briefing)", expanded=True):
             st.markdown(st.session_state.get("last_doc_brief", ""))
+
 with tab2:
-    st.subheader("👨‍⚕️ Ujumbe wa Kabla ya Mgonjwa Kuingia, Uamuzi wa Daktari & Malipo")
+    st.subheader("👨‍⚕️ Ujumbe wa Kabla ya Mgonjwa Kuingia, Wodi & Malipo")
     if waiting_patients:
         q_options = [f"#{v[0]} | {v[3]} ({v[2]}) — {v[7]}" for v in waiting_patients]
         sel_q = st.selectbox("🔔 Chagua Mgonjwa Kwenye Foleni:", q_options)
@@ -539,47 +530,89 @@ with tab2:
 
         st.markdown(f"**🗣️ Dalili Alizoeleza Mgonjwa:**\n> {cur_v[6]}")
         st.markdown("**🧠 Uchambuzi wa Mapema wa AI & Historia ya Mgonjwa:**")
+        st.markdown(cur_v[8])
+        if cur_v[9] and cur_v[9] != "No image uploaded.":
+            with st.expander("📸 Uchambuzi wa Picha ya Kidonda / Ngozi"):
+                st.markdown(cur_v[9])
+
+        st.markdown("---")
+        st.markdown("#### ✍️ Hatua ya Mwisho ya Daktari, Wodi & Malipo")
+        doc_voice = st.audio_input("🎤 Daktari: Zungumza uamuzi wako wa mwisho na dawa:")
+        if doc_voice is not None:
+            dab = doc_voice.getvalue()
+            if st.session_state.get("last_doc_audio") != len(dab):
+                st.session_state.last_doc_audio = len(dab)
+                try:
+                    dtr = client.audio.transcriptions.create(file=("doc.wav", dab), model="whisper-large-v3-turbo", language=whisper_code, response_format="json")
+                    st.session_state.doc_voice_notes = dtr.text.strip()
+                except Exception:
+                    st.warning("🔇 Sijasikia vizuri sauti ya daktari.")
+
+        final_diagnosis_txt = st.text_area("🩺 Uamuzi wa Mwisho wa Daktari (Confirmed Diagnosis & Clinical Plan):", value=st.session_state.get("doc_voice_notes", ""), height=80)
+        final_rx_txt = st.text_area("💊 Dawa / Vipimo / Rufaa:", height=70)
+        ward_choice = st.selectbox("🛏️ Hali ya Mgonjwa & Wodi (Admission / Ward):", [
+            "Outpatient (Alitibiwa na Kuondoka)",
+            "Admitted — General Male Ward",
+            "Admitted — General Female Ward",
+            "Admitted — Maternity Ward",
+            "Admitted — Pediatric / Children Ward",
+            "Admitted — ICU / Emergency Ward",
+            "Discharged from Ward (Ameruhusiwa Kutoka Wodi)"
+        ])
+
+        b1, b2, b3 = st.columns(3)
+        with b1:
+            t_bill_in = st.number_input("💵 Jumla ya Bili (Total Bill):", min_value=0.0, value=0.0, step=100.0)
+        with b2:
+            a_paid_in = st.number_input("✅ Kiasi Alicholipa (Amount Paid):", min_value=0.0, value=0.0, step=100.0)
+        with b3:
+            p_meth_in = st.selectbox("💳 Njia ya Malipo:", ["Cash", "M-Pesa / Mobile Money", "SHA / NHIF Insurance", "Private Insurance", "Credit / Deni"])
+
+        calc_debt = max(0.0, t_bill_in - a_paid_in)
+        st.info(f"🧾 **Deni Lililobaki (Balance Due): {calc_debt:,.2f}**")
+
+        if st.button("✅ Thibitisha Uamuzi, Wodi, Malipo & Hifadhi Kwenye Excel", use_container_width=True):
+            if final_diagnosis_txt.strip():
+                signed_note = f"[Signed by {st.session_state.h_full_name} ({st.session_state.h_role})]: {final_diagnosis_txt.strip()}"
+                complete_doctor_signoff(cur_v[0], st.session_state.h_login_id, signed_note, final_rx_txt.strip(), t_bill_in, a_paid_in, p_meth_in, ward_choice)
+                st.session_state.doc_voice_notes = ""
+                st.success("✅ Rekodi imehifadhiwa kwenye Excel EMR!")
+                st.rerun()
+            else:
+                st.warning("⚠️ Tafadhali weka uamuzi wa mwisho wa daktari kabla ya kuhifadhi.")
 with tab3:
-    st.subheader(f"📊 Kumbukumbu Zote za Wagonjwa, Tarehe & Malipo Kama Excel ({st.session_state.h_facility})")
+    st.subheader(f"📊 Kumbukumbu Zote za Wagonjwa, Wodi & Malipo Kama Excel ({st.session_state.h_facility})")
     if all_hospital_visits:
         emr_rows = []
-        for v in all_hospital_visits:
+        for idx_p, v in enumerate(all_hospital_visits, 1):
             emr_rows.append({
-                "Visit ID": v[0],
+                "Namba": idx_p,
                 "Jina la Hospitali": st.session_state.h_facility,
                 "Tarehe & Saa": v[1],
                 "OP / File No": v[2],
                 "Jina la Mgonjwa": v[3],
                 "Umri & Jinsia": v[4],
-                "Eneo": v[5],
                 "Dalili": v[6],
-                "Kiwango cha Hatari": v[7],
                 "Uamuzi wa Daktari": v[10],
                 "Dawa & Vipimo": v[11],
+                "Wodi / Hali": v[17] or "Outpatient",
                 "Jumla ya Bili": float(v[13] or 0),
                 "Amelipa": float(v[14] or 0),
                 "Deni Lililobaki": float(v[15] or 0),
-                "Njia ya Malipo": v[16] or "Cash",
-                "Hali": v[12]
+                "Njia ya Malipo": v[16] or "Cash"
             })
         emr_df = pd.DataFrame(emr_rows)
 
-        fm1, fm2, fm3 = st.columns(3)
-        fm1.metric("💵 Jumla ya Bili Zote", f"{emr_df['Jumla ya Bili'].sum():,.2f}")
-        fm2.metric("✅ Fedha Zilizolipwa", f"{emr_df['Amelipa'].sum():,.2f}")
-        fm3.metric("⚠️ Jumla ya Madeni", f"{emr_df['Deni Lililobaki'].sum():,.2f}")
-
         f_col1, f_col2 = st.columns([2, 1])
         with f_col1:
-            ai_find_q = st.text_input("🔍 Uliza AI Ikutafutie Mgonjwa, Tarehe, au Deni:")
+            ai_find_q = st.text_input("🔍 Uliza AI Ikutafutie Mgonjwa, Tarehe, Wodi, au Deni:")
         with f_col2:
             filter_by_date = st.checkbox("📅 Chuja Kwa Tarehe Maalum")
-            picked_date = st.date_input("Chagua Tarehe:") if filter_by_date else None
+            picked_date = st.date_input("Chagua Tarehe:", key="emr_dt") if filter_by_date else None
 
         filtered_df = emr_df.copy()
         if filter_by_date and picked_date:
             filtered_df = filtered_df[filtered_df["Tarehe & Saa"].str.contains(str(picked_date), na=False)]
-
         if ai_find_q.strip():
             tokens = [t.lower() for t in ai_find_q.strip().split() if len(t) > 1]
             filtered_df = filtered_df[filtered_df.apply(lambda row: any(tok in str(row.values).lower() for tok in tokens), axis=1)]
@@ -599,11 +632,11 @@ with tab3:
                 settle_patient_debt(d_rec[0], st.session_state.h_login_id, pay_more)
                 st.success("✅ Deni limesasishwa!")
                 st.rerun()
+
 with tab4:
     st.subheader(f"🩺 Ushauri wa Kliniki (Sikiliza Mgonjwa & Daktari — {h_lang})")
     if "med_chat" not in st.session_state:
         st.session_state.med_chat = []
-
     mv1, mv2 = st.columns([3, 1])
     with mv1:
         med_audio = st.audio_input(f"🎤 Zungumza na AI ({h_lang}):")
@@ -612,10 +645,8 @@ with tab4:
         if st.button("🗑️ Futa Mazungumzo", use_container_width=True):
             st.session_state.med_chat = []
             st.rerun()
-
     med_txt = st.chat_input(f"Andika swali la mgonjwa au daktari hapa ({h_lang})...")
     active_med_q = med_txt.strip() if med_txt else None
-
     if med_audio is not None:
         mab = med_audio.getvalue()
         if st.session_state.get("last_mab") != len(mab):
@@ -624,23 +655,18 @@ with tab4:
                 mtr = client.audio.transcriptions.create(file=("medq.wav", mab), model="whisper-large-v3-turbo", language=whisper_code, response_format="json")
                 if len(mtr.text.strip()) >= 2:
                     active_med_q = mtr.text.strip()
-                else:
-                    st.warning("🔇 Sijasikia vizuri, tafadhali rudia.")
             except Exception:
-                st.warning("🔇 Sijasikia vizuri au sauti haikufika.")
-
+                st.warning("🔇 Sijasikia vizuri sauti.")
     if active_med_q:
         st.session_state.med_chat.append({"role": "user", "content": active_med_q})
-        med_sys = f"You are a Clinical Decision-Support AI assisting {st.session_state.h_full_name} ({st.session_state.h_role}) at {st.session_state.h_facility} in {h_country} ({care_setting}). Preferred Language: {h_lang}. RULES: 1. Respond strictly based on what the patient or doctor stated. 2. If unsure of a medication or condition, state clearly that you do not know with certainty and recommend lab tests and doctor evaluation. 3. Use hedging language and list at least 3 distinct possibilities rather than a single diagnosis. 4. List at least 3 general options, advise verifying physical labels, and NEVER provide infant dosages or personalized dosage calculations. 5. Remind that the doctor makes the final clinical decision. Respond fluently in {h_lang}."
+        med_sys = f"You are a Clinical Decision-Support AI assisting {st.session_state.h_full_name} ({st.session_state.h_role}) at {st.session_state.h_facility} in {h_country} ({care_setting}). Preferred Language: {h_lang}. RULES: 1. Respond strictly based on what was stated. 2. If unsure, state clearly that you do not know with certainty and recommend lab tests and doctor evaluation. 3. Use hedging language and list at least 3 distinct possibilities. 4. List at least 3 general options, advise verifying physical labels, and NEVER provide infant or personalized dosages. 5. Remind that the doctor makes the final decision. Respond in {h_lang}."
         msgs = [{"role": "system", "content": med_sys}] + st.session_state.med_chat[-10:]
-        with st.spinner("🩺 AI inachambua kwa umakini..."):
+        with st.spinner("🩺 AI inachambua..."):
             mr = client.chat.completions.create(model="openai/gpt-oss-120b", messages=msgs, temperature=0.2, max_tokens=1500)
             st.session_state.med_chat.append({"role": "assistant", "content": mr.choices[0].message.content})
-
     for m in st.session_state.med_chat:
         with st.chat_message(m["role"], avatar="👨‍⚕️" if m["role"] == "user" else "🏥"):
             st.markdown(m["content"])
-
 with tab5:
     st.subheader(f"🚪 Daftari la Wageni Hospitalini ({st.session_state.h_facility})")
     v_c1, v_c2, v_c3, v_c4 = st.columns(4)
@@ -652,32 +678,22 @@ with tab5:
         vis_purpose = st.text_input("📋 Sababu ya Kuja:")
     with v_c4:
         vis_host = st.text_input("🏥 Anayemwona / Wodi:")
-
     if st.button("✅ Sajili Mgeni Anapoingia (Auto Date & Time In)", use_container_width=True):
         if vis_name.strip() and vis_purpose.strip():
             add_visitor_log(st.session_state.h_login_id, vis_name, vis_id, vis_purpose, vis_host)
-            st.success(f"✅ Mgeni {vis_name} amesajiliwa na saa ya kuingia imehifadhiwa!")
+            st.success(f"✅ Mgeni {vis_name} amesajiliwa!")
             st.rerun()
-        else:
-            st.warning("⚠️ Weka Jina la Mgeni na Sababu ya Kuja.")
-
     all_vis = get_visitors(st.session_state.h_login_id)
     if all_vis:
-        vis_search = st.text_input("🔍 Tafuta Mgeni kwa Jina, Tarehe, au Sababu:", key="v_srch")
         v_df = pd.DataFrame(all_vis, columns=["ID", "Tarehe", "Saa ya Kuingia", "Saa ya Kutoka", "Jina la Mgeni", "ID/Simu", "Sababu ya Kuja", "Alipokwenda"])
-        if vis_search.strip():
-            v_df = v_df[v_df.apply(lambda r: vis_search.lower().strip() in str(r.values).lower(), axis=1)]
         st.dataframe(v_df, use_container_width=True)
-        st.download_button("📥 Pakua Daftari la Wageni Kama Excel (.CSV)", data=v_df.to_csv(index=False).encode("utf-8"), file_name="Hospital_Visitors_Archive.csv", mime="text/csv", use_container_width=True)
-
         inside_vis = [x for x in all_vis if x[3] == "Ndani ya Kituo"]
         if inside_vis:
-            sel_out = st.selectbox("🚶 Mgeni Anayetoka Sasa (Rekodi Saa ya Kutoka):", [f"#{x[0]} | {x[4]} (Aliingia {x[2]})" for x in inside_vis])
+            sel_out = st.selectbox("🚶 Mgeni Anayetoka Sasa:", [f"#{x[0]} | {x[4]} (Aliingia {x[2]})" for x in inside_vis])
             if st.button("🕒 Thibitisha Saa ya Kutoka (Time Out)", use_container_width=True):
-                vid_out = int(sel_out.split("|")[0].replace("#", "").strip())
-                signout_visitor(vid_out, st.session_state.h_login_id)
-                st.success("✅ Saa ya kutoka imehifadhiwa!")
+                signout_visitor(int(sel_out.split("|")[0].replace("#", "").strip()), st.session_state.h_login_id)
                 st.rerun()
+
 with tab6:
     st.subheader(f"💊 Bohari ya Dawa na Vifaa ({st.session_state.h_facility})")
     d_c1, d_c2, d_c3, d_c4 = st.columns(4)
@@ -686,77 +702,96 @@ with tab6:
     with d_c2:
         dr_act = st.selectbox("📦 Hatua:", ["Imepokelewa (Stock In)", "Imetolewa Kwa Wagonjwa (Stock Out)"])
     with d_c3:
-        dr_qty = st.number_input("🔢 Idadi (Vidonge / Chupa / Pakiti):", min_value=1, value=100, step=10)
+        dr_qty = st.number_input("🔢 Idadi:", min_value=1, value=100, step=10)
     with d_c4:
         dr_note = st.text_input("🚚 Msambazaji / Maelezo:")
-
-    if st.button("✅ Hifadhi Kumbukumbu ya Dawa (Auto Tarehe & Saa)", use_container_width=True):
-        if dr_name.strip():
-            log_drug_stock(st.session_state.h_login_id, dr_name, dr_act, dr_qty, dr_note)
-            st.success(f"✅ Kumbukumbu ya {dr_name} ({dr_act}: {dr_qty}) imehifadhiwa!")
-            st.rerun()
-        else:
-            st.warning("⚠️ Weka Jina la Dawa.")
-
+    if st.button("✅ Hifadhi Kumbukumbu ya Dawa", use_container_width=True) and dr_name.strip():
+        log_drug_stock(st.session_state.h_login_id, dr_name, dr_act, dr_qty, dr_note)
+        st.success("✅ Imehifadhiwa!")
+        st.rerun()
     all_drugs = get_drug_stock(st.session_state.h_login_id)
     if all_drugs:
-        dr_search = st.text_input("🔍 Tafuta Dawa kwa Jina au Tarehe:", key="d_srch")
-        d_df = pd.DataFrame(all_drugs, columns=["ID", "Tarehe", "Saa", "Jina la Dawa", "Hatua", "Idadi (+/-)", "Maelezo / Msambazaji"])
-        bal_summary = d_df.groupby("Jina la Dawa")["Idadi (+/-)"].sum().reset_index().rename(columns={"Idadi (+/-)": "Salio Lililobaki (Stock Balance)"})
-        st.markdown("#### 📦 Salio la Dawa Zilizopo Bohari Sasa")
-        st.dataframe(bal_summary, use_container_width=True)
-
-        if dr_search.strip():
-            d_df = d_df[d_df.apply(lambda r: dr_search.lower().strip() in str(r.values).lower(), axis=1)]
-        st.markdown("#### 📜 Historia Kamili ya Dawa Zote Zilizoingia na Kutoka")
+        d_df = pd.DataFrame(all_drugs, columns=["ID", "Tarehe", "Saa", "Jina la Dawa", "Hatua", "Idadi (+/-)", "Maelezo"])
+        st.dataframe(d_df.groupby("Jina la Dawa")["Idadi (+/-)"].sum().reset_index().rename(columns={"Idadi (+/-)": "Salio Lililobaki"}), use_container_width=True)
         st.dataframe(d_df, use_container_width=True)
-        st.download_button("📥 Pakua Kumbukumbu za Dawa Kama Excel (.CSV)", data=d_df.to_csv(index=False).encode("utf-8"), file_name=f"{st.session_state.h_facility.replace(' ','_')}_Pharmacy_Stock.csv", mime="text/csv", use_container_width=True)
 
 with tab7:
     st.subheader(f"🏛️ Kituo Kikuu cha Rekodi Zote za Hospitali ({st.session_state.h_facility})")
-    st.caption("Hifadhi kitu chochote kinachohusu hospitali hii (Wafanyakazi, Vifaa, Ambulance, Maabara, Matukio, Mali, n.k.) na utafute kwa AI wakati wowote.")
-
     m_c1, m_c2, m_c3 = st.columns(3)
     with m_c1:
-        m_cat = st.selectbox("📂 Kitengo cha Rekodi:", [
-            "Wafanyakazi & Zamu (Staff / Duty Roster)",
-            "Vifaa & Mali za Hospitali (Medical Equipment & Assets)",
-            "Ambulance & Rufaa (Ambulance & External Referrals)",
-            "Maabara & X-Ray / Scan (Lab & Diagnostics)",
-            "Usambazaji & Manunuzi (Suppliers & Deliveries)",
-            "Matukio & Utawala (Hospital Administration & Incidents)",
-            "Nyingineyo (Other Hospital Record)"
-        ])
+        m_cat = st.selectbox("📂 Kitengo cha Rekodi:", ["Wafanyakazi & Zamu", "Vifaa & Mali za Hospitali", "Ambulance & Rufaa", "Maabara & X-Ray", "Usambazaji & Manunuzi", "Matukio & Utawala", "Nyingineyo"])
     with m_c2:
         m_subj = st.text_input("🏷️ Jina la Mhusika / Kifaa / Tukio:")
     with m_c3:
-        m_qty = st.text_input("🔢 Idadi / Kiasi / Gharama (Optional):")
-
+        m_qty = st.text_input("🔢 Idadi / Kiasi / Gharama:")
     m_det = st.text_area("📝 Maelezo Kamili ya Rekodi:", height=80)
-
-    if st.button("💾 Hifadhi Kwenye Kumbukumbu Kuu ya Hospitali (Auto Jina la Hospitali, Tarehe & Saa)", use_container_width=True):
-        if m_subj.strip() and m_det.strip():
-            add_master_record(st.session_state.h_login_id, st.session_state.h_facility, m_cat, m_subj, m_det, m_qty or "-", st.session_state.h_full_name)
-            st.success(f"✅ Rekodi imehifadhiwa chini ya {st.session_state.h_facility} ikiwa na tarehe na saa ya sasa!")
-            st.rerun()
-        else:
-            st.warning("⚠️ Weka Jina la Mhusika/Kifaa na Maelezo ya Rekodi.")
-
+    if st.button("💾 Hifadhi Kwenye Kumbukumbu Kuu ya Hospitali", use_container_width=True) and m_subj.strip() and m_det.strip():
+        add_master_record(st.session_state.h_login_id, st.session_state.h_facility, m_cat, m_subj, m_det, m_qty or "-", st.session_state.h_full_name)
+        st.success("✅ Imehifadhiwa!")
+        st.rerun()
     master_recs = get_master_records(st.session_state.h_login_id)
     if master_recs:
-        st.markdown("---")
-        st.markdown(f"#### 🤖 Uliza AI Ikutafutie Kitu Chochote Katika Rekodi Zote za {st.session_state.h_facility}")
         m_df = pd.DataFrame(master_recs, columns=["ID", "Jina la Hospitali", "Tarehe", "Saa", "Kitengo", "Mhusika / Kifaa", "Maelezo Kamili", "Idadi / Kiasi", "Aliyerekodi"])
-
-        ai_master_q = st.text_input("🔍 Andika unachotafuta kwa Jina, Tarehe, au Kitengo:", key="m_ai_q")
-        if ai_master_q.strip():
-            toks = [t.lower() for t in ai_master_q.strip().split() if len(t) > 1]
-            m_df = m_df[m_df.apply(lambda r: any(tk in str(r.values).lower() for tk in toks), axis=1)]
-            st.success(f"🔎 Zimepatikana rekodi **{len(m_df)}** katika {st.session_state.h_facility}:")
-
         st.dataframe(m_df, use_container_width=True)
-        st.download_button(f"📥 Pakua Rekodi Zote za {st.session_state.h_facility} Kama Excel (.CSV)", data=m_df.to_csv(index=False).encode("utf-8"), file_name=f"{st.session_state.h_facility.replace(' ','_')}_Master_Archive.csv", mime="text/csv", use_container_width=True)
-            
+with tab8:
+    st.subheader(f"🧮 Hesabu Kuu ya Siku, Wodi & Bajeti ({st.session_state.h_facility})")
+    report_date = st.date_input("📅 Chagua Tarehe ya Kuhesabu Ripoti Kamili:", value=datetime.now().date(), key="rep_dt")
+    sel_d_str = str(report_date)
+
+    day_visits = [v for v in all_hospital_visits if sel_d_str in str(v[1])]
+    day_drugs = [d for d in get_drug_stock(st.session_state.h_login_id) if sel_d_str in str(d[1])]
+    day_visitors = [x for x in get_visitors(st.session_state.h_login_id) if sel_d_str in str(x[1])]
+    day_master = [m for m in get_master_records(st.session_state.h_login_id) if sel_d_str in str(m[2])]
+
+    admitted_day = [v for v in day_visits if "Admitted" in str(v[17])]
+    discharged_day = [v for v in day_visits if "Outpatient" in str(v[17]) or "Discharged" in str(v[17])]
+    tot_billed_day = sum(float(v[13] or 0) for v in day_visits)
+    tot_paid_day = sum(float(v[14] or 0) for v in day_visits)
+    tot_debt_day = sum(float(v[15] or 0) for v in day_visits)
+
+    st.markdown(f"### 📊 Muhtasari wa Hesabu za Tarehe: **{sel_d_str}**")
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("👥 Jumla ya Wagonjwa", f"{len(day_visits)}")
+    k2.metric("🛏️ Waliolazwa Wodi", f"{len(admitted_day)}")
+    k3.metric("🚶 Walioondoka / Discharged", f"{len(discharged_day)}")
+    k4.metric("🚪 Wageni Walioingia", f"{len(day_visitors)}")
+
+    f1, f2, f3 = st.columns(3)
+    f1.metric("💵 Jumla ya Bili ya Siku", f"{tot_billed_day:,.2f}")
+    f2.metric("✅ Jumla ya Pesa Zilizolipwa", f"{tot_paid_day:,.2f}")
+    f3.metric("⚠️ Jumla ya Madeni ya Siku", f"{tot_debt_day:,.2f}")
+
+    st.markdown(f"#### 1️⃣ Orodha ya Wagonjwa wa Tarehe {sel_d_str} (Kuanzia Namba 1 Hadi wa Mwisho)")
+    if day_visits:
+        ordered_p = []
+        for idx_num, v in enumerate(day_visits, 1):
+            ordered_p.append({
+                "Namba": idx_num,
+                "Saa": str(v[1]).split(" ")[-1],
+                "OP No": v[2],
+                "Jina la Mgonjwa": v[3],
+                "Dalili": v[6],
+                "Uamuzi wa Daktari": v[10],
+                "Wodi / Hali": v[17] or "Outpatient",
+                "Jumla ya Bili": float(v[13] or 0),
+                "Amelipa": float(v[14] or 0),
+                "Deni Lililobaki": float(v[15] or 0),
+                "Njia ya Malipo": v[16] or "Cash"
+            })
+        df_day_p = pd.DataFrame(ordered_p)
+        st.dataframe(df_day_p, use_container_width=True)
+        st.download_button(f"📥 Pakua Ripoti & Hesabu za Tarehe {sel_d_str} Kama Excel (.CSV)", data=df_day_p.to_csv(index=False).encode("utf-8"), file_name=f"{st.session_state.h_facility.replace(' ','_')}_Daily_Report_{sel_d_str}.csv", mime="text/csv", use_container_width=True)
+
+    if day_drugs:
+        st.markdown(f"#### 2️⃣ Hesabu ya Dawa Tarehe {sel_d_str}")
+        st.dataframe(pd.DataFrame(day_drugs, columns=["ID", "Tarehe", "Saa", "Jina la Dawa", "Hatua", "Idadi (+/-)", "Maelezo"]), use_container_width=True)
+    if day_visitors:
+        st.markdown(f"#### 3️⃣ Wageni Tarehe {sel_d_str}")
+        st.dataframe(pd.DataFrame(day_visitors, columns=["ID", "Tarehe", "Saa Kuingia", "Saa Kutoka", "Jina la Mgeni", "ID/Simu", "Sababu", "Alipokwenda"]), use_container_width=True)
+    if day_master:
+        st.markdown(f"#### 4️⃣ Rekodi Nyingine za Hospitali Tarehe {sel_d_str}")
+        st.dataframe(pd.DataFrame(day_master, columns=["ID", "Hospitali", "Tarehe", "Saa", "Kitengo", "Mhusika/Kifaa", "Maelezo", "Kiasi/Idadi", "Aliyerekodi"]), use_container_width=True)
+        
+
     
-                  
     
