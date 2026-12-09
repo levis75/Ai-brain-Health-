@@ -20,17 +20,15 @@ st.markdown("""
     margin-top: 1rem;
     border: 1px solid rgba(52, 211, 153, 0.55);
 }
-h1, h2, h3, label, p, li, td, th, span, div { color: #F8FAFC !important; }
+h1, h2, h3, label, p, li, td, th { color: #F8FAFC !important; }
 h1, h2 {
     background: linear-gradient(90deg, #34D399, #38BDF8, #FBBF24);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     font-weight: 800 !important;
 }
-[data-testid="stAlert"], [data-baseweb="notification"], [data-baseweb="notification"] > div {
-    background-color: #0F172A !important;
-    border: 1px solid #38BDF8 !important;
-    color: #F8FAFC !important;
+[data-testid="stAlert"] p, [data-testid="stAlert"] span, [data-testid="stAlert"] div { color: #0F172A !important; font-weight: 600 !important; }
+input, textarea, select { background-color: #FFFFFF !important; color: #000000 !important; -webkit-text-fill-color: #000000 !important; font-weight: 600 !important; }
 }
     background-color: rgba(15, 23, 42, 0.95) !important;
     border: 1px solid #38BDF8 !important;
