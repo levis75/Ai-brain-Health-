@@ -433,7 +433,6 @@ tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8 = st.tabs([
     "🏛️ 7. Rekodi Zote za Hospitali",
     "🧮 8. Hesabu & Ripoti ya Siku"
 ])
-
 with tab1:
     st.subheader("🎙️ Mapokezi ya Haraka (Voice Auto-Intake) & Kamera ya Vidonda")
     next_op = f"OP-{datetime.now().year}-{len(all_hospital_visits) + 1:04d}"
@@ -444,37 +443,29 @@ with tab1:
         pat_name_in = st.text_input("👤 Jina la Mgonjwa (au sema kwenye sauti):")
     with p_c3:
         pat_age_sex = st.text_input("🎂 Umri & Jinsia:")
+    st.markdown("##### 📸 Njia ya 2: Kamera ya Moja Kwa Moja au Pakia Picha ya Kidonda / Mwili (Optional)")
+    cam_col1, cam_col2 = st.columns(2)
+    with cam_col1:
+        live_cam = st.camera_input("📷 Piga Picha Moja Kwa Moja na Kamera:")
+    with cam_col2:
+        up_photo = st.file_uploader("🖼️ Au Chagua Picha Kutoka Kwenye Simu:", type=["jpg", "jpeg", "png", "webp"])
 
-    st.markdown("##### 🎤 Njia ya 1: Mgonjwa Azungumze Moja Kwa Moja")
-    pat_audio = st.audio_input(f"Gusa hapa uzungumze ({h_lang}):")
-    if pat_audio is not None:
-        ab = pat_audio.getvalue()
-        if st.session_state.get("last_pat_audio") != len(ab):
-            st.session_state.last_pat_audio = len(ab)
-            try:
-                tr = client.audio.transcriptions.create(file=("patient.wav", ab), model="whisper-large-v3-turbo", language=whisper_code, response_format="json")
-                st.session_state.captured_voice_text = tr.text.strip()
-            except Exception:
-                st.warning("🔇 Sijasikia vizuri sauti. Tafadhali rudia au andika hapa chini.")
-
-    pat_symptoms_txt = st.text_area("✍️ Maelezo ya Dalili / Malalamiko ya Mgonjwa:", value=st.session_state.get("captured_voice_text", ""), height=95)
-    st.markdown("##### 📸 Njia ya 2: Kamera ya Kuchunguza Vidonda, Upele, au Dalili za Ngozi (Optional)")
-    wound_photo = st.file_uploader("📷 Piga / Pakia Picha ya Kidonda au Sehemu Yenye Tatizo:", type=["jpg", "jpeg", "png", "webp"])
+    wound_photo = live_cam if live_cam is not None else up_photo
     if wound_photo is not None:
-        st.image(wound_photo, caption="📸 Picha Iliyopigwa / Kupakiwa ya Mgonjwa", width=320)
+        st.image(wound_photo, caption="📸 Picha Iliyochukuliwa ya Mgonjwa", width=320)
 
-    if st.button("⚡ Changanua Dalili, Tuma Tahadhari Kwa Daktari & Hifadhi Kwenye Foleni", use_container_width=True):
-        if not pat_symptoms_txt.strip() and not wound_photo:
-            st.warning("⚠️ Tafadhali rekodi sauti, andika dalili, au pakia picha ya kidonda kwanza.")
+    if st.button("⚡ Changanua Dalili, Tafuta Picha za Marejeleo & Tuma Kwa Daktari", use_container_width=True):
+        if not pat_symptoms_txt.strip() and wound_photo is None:
+            st.warning("⚠️ Tafadhali rekodi sauti, andika dalili, au piga picha kwanza.")
         else:
-            with st.spinner("🧠 AI inachambua picha, dalili za hatari, na kutuma ujumbe kwa daktari..."):
+            with st.spinner("🧠 AI inachambua dalili, inatafuta picha za marejeleo, na kutuma ujumbe kwa daktari..."):
                 past_history = [v for v in all_hospital_visits if (pat_name_in.strip() and pat_name_in.lower().strip() in v[3].lower()) or (pat_op_no.strip() in v[2])]
                 hist_note = f"Patient has {len(past_history)} previous visit(s). Last visit ({past_history[-1][1]}): {past_history[-1][6]} -> Doctor Decision: {past_history[-1][10]}" if past_history else "First recorded visit in this facility."
 
                 visual_report = "No image uploaded."
                 if wound_photo is not None:
                     b64_w = process_img(wound_photo)
-                    vis_prompt = f"You are a Clinical Visual Decision-Support Assistant in {h_country} ({care_setting}). Language: {h_lang}. Patient Symptoms: {pat_symptoms_txt or 'Visual inspection requested'}. RULES: 1. First explicitly describe the specific visual features observed in the image. 2. Use hedging language and list at least 3 distinct possibilities. 3. List at least 3 general clinical next steps/options for the doctor. 4. Advise verifying physical medication labels and state infant/personalized dosing is not provided. Respond in {h_lang}."
+                    vis_prompt = f"You are a Clinical Visual Decision-Support Assistant in {h_country} ({care_setting}). Language: {h_lang}. Patient Symptoms: {pat_symptoms_txt or 'Visual inspection requested'}. RULES: 1. First explicitly describe the specific visual features observed in the image (color, borders, swelling, texture, location). 2. Use hedging language ('resembles', 'shares characteristics with') and list at least 3 distinct possibilities. 3. List at least 3 general clinical next steps/options for the doctor. 4. Advise verifying physical medication labels and state infant/personalized dosing is not provided. Respond in {h_lang}."
                     vision_success = False
                     last_err_msg = ""
                     for m_id in ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"]:
@@ -489,33 +480,59 @@ with tab1:
                     if not vision_success:
                         visual_report = f"⚠️ Imeshindwa kuchambua picha moja kwa moja ({last_err_msg}). Tafadhali daktari akague picha hii ana kwa ana."
 
-                triage_prompt = f"You are an Emergency and Rural Clinical Triage AI supporting {st.session_state.h_facility} in {h_country} ({care_setting}). Language: {h_lang}. Patient Name: '{pat_name_in or 'Mgonjwa'}' | Age/Sex: '{pat_age_sex}' | Symptoms: '{pat_symptoms_txt or 'Visual inspection only'}'. Past Record: '{hist_note}'. Visual Findings: '{visual_report}'. Write a clear clinical report in {h_lang} with 3 sections separated by '===SECTION===': Section 1: Urgency Level ('EMERGENCY RED-FLAG (HATARI - DHARURA)', 'URGENT (HARAKA)', or 'ROUTINE (KAWAIDA)'). Section 2: Pre-Arrival Doctor Briefing (at least 3 differential possibilities, recommended lab/clinical checks, red-flag warnings, and rural referral advice). Section 3: Polite guidance to the patient directing them to see the doctor for final confirmation. Never prescribe infant or personalized doses."
-                tr_res = client.chat.completions.create(model="openai/gpt-oss-120b", messages=[{"role": "user", "content": triage_prompt}], temperature=0.2, max_tokens=1400)
+                triage_prompt = f"""You are an Emergency and Rural Clinical Triage AI supporting {st.session_state.h_facility} in {h_country} ({care_setting}). Language: {h_lang}.
+                Patient Name: '{pat_name_in or 'Mgonjwa'}' | Age/Sex: '{pat_age_sex}' | Symptoms: '{pat_symptoms_txt or 'Visual inspection only'}'.
+                Past Record: '{hist_note}'. Visual Findings: '{visual_report}'.
+                Write a clear clinical report in {h_lang} with 5 sections separated strictly by '===SECTION===':
+                Section 1: Urgency Level ('EMERGENCY RED-FLAG (HATARI - DHARURA)', 'URGENT (HARAKA)', or 'ROUTINE (KAWAIDA)').
+                Section 2: Pre-Arrival Doctor Briefing (at least 3 differential possibilities using hedging language, clear explanation of symptoms for the doctor to confirm Yes/No, recommended lab/clinical checks, red-flag warnings, and rural referral advice). Never prescribe infant or personalized doses.
+                Section 3: Polite guidance to the patient directing them to see the doctor for final confirmation.
+                Section 4: Exact English medical search terms (3 to 5 words) for the top suspected clinical appearance so the doctor can inspect reference medical images on Google Images (output ONLY the search keywords, nothing else).
+                Section 5: A clean, well-labeled inline SVG anatomical/clinical illustration (width='600' height='240' viewBox='0 0 600 240' on a white background <rect width='600' height='240' fill='#ffffff' stroke='#000000' stroke-width='2'/>) illustrating the affected body area/symptom described by the patient with clear labels for the doctor to review."""
+
+                tr_res = client.chat.completions.create(model="openai/gpt-oss-120b", messages=[{"role": "user", "content": triage_prompt}], temperature=0.2, max_tokens=1800)
                 raw_out = tr_res.choices[0].message.content
                 parts = raw_out.split("===SECTION===")
                 urg_lvl = parts[0].strip() if len(parts) >= 1 else "ROUTINE (KAWAIDA)"
                 doc_brief = parts[1].strip() if len(parts) >= 2 else raw_out
-                pat_msg = parts[2].strip() if len(parts) >= 3 else f"Asante {pat_name_in or 'Mgonjwa'}, taarifa zako zimehifadhiwa na kutumwa kwa daktari. Tafadhali muone daktari sasa ili athibitishe."
+                pat_msg = parts[2].strip() if len(parts) >= 3 else f"Asante {pat_name_in or 'Mgonjwa'}, taarifa zako zimehifadhiwa na kutumwa kwa daktari."
+                img_query = parts[3].strip().replace('"', '') if len(parts) >= 4 else (pat_symptoms_txt[:40] or "clinical skin condition")
+                med_svg = parts[4].strip() if len(parts) >= 5 else ""
 
                 create_patient_visit(st.session_state.h_login_id, pat_op_no, pat_name_in.strip() or "Mgonjwa", pat_age_sex or "Haijatajwa", care_setting, pat_symptoms_txt or "Uchunguzi wa Picha", urg_lvl, doc_brief, visual_report)
                 st.session_state.last_patient_msg = pat_msg
                 st.session_state.last_urg = urg_lvl
                 st.session_state.last_doc_brief = doc_brief
                 st.session_state.last_vis_rep = visual_report
+                st.session_state.last_img_query = img_query
+                st.session_state.last_med_svg = med_svg
 
     if "last_patient_msg" in st.session_state:
+        import urllib.parse
         st.markdown("---")
         if "EMERGENCY" in st.session_state.get("last_urg", "").upper() or "HATARI" in st.session_state.get("last_urg", "").upper():
             st.error(f"🚨 **{st.session_state.last_urg}** — Tafadhali mpeleke mgonjwa chumba cha dharura mara moja!")
         else:
             st.success(f"✅ **Taarifa Zimetumwa Kwa Daktari ({st.session_state.get('last_urg', '')})**")
-        st.markdown(f"**🗣️ Ujumbe Kwa Mgonjwa:**\n{st.session_state.last_patient_msg}")
-        if st.session_state.get("last_vis_rep") and st.session_state.last_vis_rep != "No image uploaded.":
-            st.markdown("#### 👁️ Matokeo ya Uchambuzi wa Picha ya Kidonda / Ngozi:")
-            st.markdown(st.session_state.last_vis_rep)
-        with st.expander("📋 Muhtasari Uliotumwa Kwa Daktari (Pre-Arrival Doctor Briefing)", expanded=True):
-            st.markdown(st.session_state.get("last_doc_brief", ""))
 
+        st.markdown(f"**🗣️ Ujumbe Kwa Mgonjwa:**\n{st.session_state.last_patient_msg}")
+
+        q_ref = st.session_state.get("last_img_query", "")
+        if q_ref:
+            g_img_url = urllib.parse.urlunparse(("https", "www." + "google.com", "/search", "", urllib.parse.urlencode({"tbm": "isch", "q": f"{q_ref} clinical medical"}), ""))
+            st.link_button(f"🖼️ Tazama Picha Halisi za '{q_ref}' Kwenye Google Images (Kwa Uthibitisho wa Daktari)", g_img_url, use_container_width=True)
+
+        svg_code = st.session_state.get("last_med_svg", "")
+        if "<svg" in svg_code and "</svg>" in svg_code:
+            clean_svg = svg_code[svg_code.find("<svg"):svg_code.rfind("</svg>") + 6]
+            st.markdown(f'<div style="background:#FFFFFF; padding:10px; border-radius:10px; text-align:center; margin:10px 0;">{clean_svg}</div>', unsafe_allow_html=True)
+
+        if st.session_state.get("last_vis_rep") and st.session_state.last_vis_rep != "No image uploaded.":
+            st.markdown("#### 👁️ Matokeo ya Uchambuzi wa Picha Iliyopigwa:")
+            st.markdown(st.session_state.last_vis_rep)
+
+        with st.expander("📋 Maelezo ya Hali Zinazofanana Kwa Daktari Kuthibitisha (Ndiyo / Hapana)", expanded=True):
+            st.markdown(st.session_state.get("last_doc_brief", ""))
 with tab2:
     st.subheader("👨‍⚕️ Ujumbe wa Kabla ya Mgonjwa Kuingia, Wodi & Malipo")
     if waiting_patients:
