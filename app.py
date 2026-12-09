@@ -528,21 +528,32 @@ with tab1:
                 doc_brief = jdata.get("doctor_brief", "")
                 pat_msg = jdata.get("patient_message", "")
                 img_query = str(jdata.get("medical_search_term", ""))[:40].strip()
-
                 fetched_imgs = []
                 if img_query:
                     try:
-                        wm_url = "https://wikimedia.org"
-                        wm_params = {"action": "query", "generator": "search", "gsrsearch": f"filetype:bitmap {img_query}", "gsrnamespace": 6, "gsrlimit": 4, "prop": "imageinfo", "iiprop": "url", "iiurlwidth": 400, "format": "json"}
-                        wm_res = requests.get(wm_url, params=wm_params, headers={"User-Agent": "AIBrainHealthEMR/1.0"}, timeout=6).json()
-                        pages = wm_res.get("query", {}).get("pages", {})
-                        for pid, pinfo in pages.items():
-                            ii = pinfo.get("imageinfo", [{}])[0]
-                            thumb = ii.get("thumburl") or ii.get("url")
-                            if thumb and any(thumb.lower().endswith(ext) for ext in [".jpg", ".jpeg", ".png"]):
-                                fetched_imgs.append((thumb, pinfo.get("title", "").replace("File:", "")[:60]))
+                        nlm_url = "https://nih.gov"
+                        nlm_res = requests.get(nlm_url, params={"query": img_query, "m": 1, "n": 6, "it": "xg"}, timeout=8).json()
+                        for item in nlm_res.get("list", []):
+                            img_path = item.get("imgLarge") or item.get("imgThumb")
+                            if img_path:
+                                full_img_url = f"https://nih.gov{img_path}" if img_path.startswith("/") else img_path
+                                title_txt = str(item.get("title", img_query))[:65]
+                                fetched_imgs.append((full_img_url, title_txt))
                     except Exception:
                         pass
+
+                    if not fetched_imgs:
+                        try:
+                            wm_url = "https://wikimedia.org"
+                            wm_params = {"action": "query", "generator": "search", "gsrsearch": f"filetype:bitmap {img_query}", "gsrnamespace": 6, "gsrlimit": 10, "prop": "imageinfo", "iiprop": "url", "iiurlwidth": 400, "format": "json"}
+                            wm_res = requests.get(wm_url, params=wm_params, headers={"User-Agent": "Mozilla/5.0 (AIBrainHealth/1.0; contact@aibrainhealth.app)"}, timeout=8).json()
+                            for pid, pinfo in wm_res.get("query", {}).get("pages", {}).items():
+                                ii = pinfo.get("imageinfo", [{}])[0]
+                                thumb = ii.get("thumburl") or ii.get("url")
+                                if thumb and any(thumb.lower().endswith(ext) for ext in [".jpg", ".jpeg", ".png"]):
+                                    fetched_imgs.append((thumb, pinfo.get("title", "").replace("File:", "")[:60]))
+                        except Exception:
+                            pass
 
                 create_patient_visit(st.session_state.h_login_id, pat_op_no, pat_name_in.strip() or "Mgonjwa", pat_age_sex or "Haijatajwa", care_setting, pat_symptoms_txt or "Uchunguzi wa Picha", urg_lvl, doc_brief, visual_report)
                 st.session_state.last_patient_msg = pat_msg
@@ -551,7 +562,6 @@ with tab1:
                 st.session_state.last_vis_rep = visual_report
                 st.session_state.last_img_query = img_query
                 st.session_state.last_fetched_imgs = fetched_imgs[:3]
-
     if "last_patient_msg" in st.session_state:
         st.markdown("---")
         if "EMERGENCY" in st.session_state.get("last_urg", "").upper() or "HATARI" in st.session_state.get("last_urg", "").upper():
