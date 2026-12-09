@@ -2,7 +2,7 @@ import streamlit as st
 from groq import Groq
 import pandas as pd
 from PIL import Image
-import io, base64, json, sqlite3, hashlib, os, re
+import io, base64, json, psycopg2, hashlib, os, re, urllib.parse
 from datetime import datetime
 
 st.set_page_config(page_title="AI Brain Health — Private Hospital & Clinical System", page_icon="🏥", layout="wide")
@@ -30,12 +30,17 @@ h1, h2 {
 [data-testid="stAlert"] p, [data-testid="stAlert"] span, [data-testid="stAlert"] div { color: #0F172A !important; font-weight: 600 !important; }
 input, textarea, select { background-color: #FFFFFF !important; color: #000000 !important; -webkit-text-fill-color: #000000 !important; font-weight: 600 !important; }
 div.stButton > button {
-div.stLinkButton > a { background: linear-gradient(135deg, #0284C7, #059669) !important; color: #FFFFFF !important; border-radius: 12px !important; font-weight: 700 !important; }
     background: linear-gradient(135deg, #059669 0%, #0284C7 50%, #0D9488 100%);
     color: #FFFFFF !important;
     border: 1px solid rgba(255, 255, 255, 0.35);
     border-radius: 14px;
     font-weight: 700;
+}
+div.stLinkButton > a {
+    background: linear-gradient(135deg, #0284C7, #059669) !important;
+    color: #FFFFFF !important;
+    border-radius: 12px !important;
+    font-weight: 700 !important;
 }
 .alert-urgent {
     background: rgba(153, 27, 27, 0.95);
@@ -65,82 +70,82 @@ div.stLinkButton > a { background: linear-gradient(135deg, #0284C7, #059669) !im
 
 client = Groq(api_key=st.secrets["GROQ_API_KEY"])
 
-def process_img(uploaded_file, size=(900, 900)):
+def process_img(uploaded_file, size=(512, 512)):
     if uploaded_file is None:
         return ""
     uploaded_file.seek(0)
     img = Image.open(uploaded_file).convert("RGB")
     img.thumbnail(size)
     buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=82)
+    img.save(buf, format="JPEG", quality=70)
     return base64.b64encode(buf.getvalue()).decode("utf-8")
 
 def hash_val(val):
     return hashlib.sha256(val.strip().encode("utf-8")).hexdigest()
 
+def get_db():
+    return psycopg2.connect(st.secrets["DATABASE_URL"])
+
 def init_db():
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
     c.execute("CREATE TABLE IF NOT EXISTS hospitals (hospital_code TEXT PRIMARY KEY, hospital_name TEXT, owner_name TEXT, owner_login_id TEXT, secret_key_hash TEXT)")
     c.execute("CREATE TABLE IF NOT EXISTS staff_v2 (login_id TEXT PRIMARY KEY, full_name TEXT, hospital_code TEXT, facility_name TEXT, role_title TEXT, password_hash TEXT, pin_hash TEXT, avatar_b64 TEXT, is_owner INTEGER DEFAULT 0, is_active INTEGER DEFAULT 1)")
-    c.execute("CREATE TABLE IF NOT EXISTS patient_visits (id INTEGER PRIMARY KEY AUTOINCREMENT, facility_id TEXT, visit_date TEXT, patient_op_no TEXT, patient_name TEXT, age_sex TEXT, location_type TEXT, symptoms_reported TEXT, urgency_level TEXT, ai_triage_summary TEXT, visual_findings TEXT, doctor_final_decision TEXT, prescription_notes TEXT, status TEXT, total_bill REAL DEFAULT 0, amount_paid REAL DEFAULT 0, balance_due REAL DEFAULT 0, payment_method TEXT DEFAULT 'Cash', ward_status TEXT DEFAULT 'Outpatient (Alitibiwa na Kuondoka)')")
-    for col_def in ["total_bill REAL DEFAULT 0", "amount_paid REAL DEFAULT 0", "balance_due REAL DEFAULT 0", "payment_method TEXT DEFAULT 'Cash'", "ward_status TEXT DEFAULT 'Outpatient (Alitibiwa na Kuondoka)'"]:
-        try:
-            c.execute(f"ALTER TABLE patient_visits ADD COLUMN {col_def}")
-        except Exception:
-            pass
-    c.execute("CREATE TABLE IF NOT EXISTS visitors_log (id INTEGER PRIMARY KEY AUTOINCREMENT, facility_id TEXT, visit_date TEXT, time_in TEXT, time_out TEXT, visitor_name TEXT, id_or_phone TEXT, purpose TEXT, person_visited TEXT)")
-    c.execute("CREATE TABLE IF NOT EXISTS pharmacy_stock (id INTEGER PRIMARY KEY AUTOINCREMENT, facility_id TEXT, entry_date TEXT, entry_time TEXT, drug_name TEXT, action_type TEXT, qty_changed INTEGER, notes TEXT)")
-    c.execute("CREATE TABLE IF NOT EXISTS hospital_master_archive (id INTEGER PRIMARY KEY AUTOINCREMENT, facility_id TEXT, facility_name TEXT, rec_date TEXT, rec_time TEXT, category TEXT, subject_name TEXT, details TEXT, amount_or_qty TEXT, recorded_by TEXT)")
+    c.execute("CREATE TABLE IF NOT EXISTS patient_visits (id SERIAL PRIMARY KEY, facility_id TEXT, visit_date TEXT, patient_op_no TEXT, patient_name TEXT, age_sex TEXT, location_type TEXT, symptoms_reported TEXT, urgency_level TEXT, ai_triage_summary TEXT, visual_findings TEXT, doctor_final_decision TEXT, prescription_notes TEXT, status TEXT, total_bill DOUBLE PRECISION DEFAULT 0, amount_paid DOUBLE PRECISION DEFAULT 0, balance_due DOUBLE PRECISION DEFAULT 0, payment_method TEXT DEFAULT 'Cash', ward_status TEXT DEFAULT 'Outpatient (Alitibiwa na Kuondoka)')")
+    c.execute("CREATE TABLE IF NOT EXISTS visitors_log (id SERIAL PRIMARY KEY, facility_id TEXT, visit_date TEXT, time_in TEXT, time_out TEXT, visitor_name TEXT, id_or_phone TEXT, purpose TEXT, person_visited TEXT)")
+    c.execute("CREATE TABLE IF NOT EXISTS pharmacy_stock (id SERIAL PRIMARY KEY, facility_id TEXT, entry_date TEXT, entry_time TEXT, drug_name TEXT, action_type TEXT, qty_changed INTEGER, notes TEXT)")
+    c.execute("CREATE TABLE IF NOT EXISTS hospital_master_archive (id SERIAL PRIMARY KEY, facility_id TEXT, facility_name TEXT, rec_date TEXT, rec_time TEXT, category TEXT, subject_name TEXT, details TEXT, amount_or_qty TEXT, recorded_by TEXT)")
     conn.commit()
     conn.close()
 def register_hospital_owner(h_code, h_name, owner_name, lid, pw, pin, secret_key, av):
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
     hc = h_code.upper().strip()
     try:
-        c.execute("INSERT INTO hospitals VALUES (?, ?, ?, ?, ?)", (hc, h_name.strip(), owner_name.strip(), lid.lower().strip(), hash_val(secret_key)))
-        c.execute("INSERT INTO staff_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 1)", (lid.lower().strip(), owner_name.strip(), hc, h_name.strip(), "Hospital Owner / Medical Director", hash_val(pw), hash_val(pin), av))
+        c.execute("INSERT INTO hospitals VALUES (%s, %s, %s, %s, %s)", (hc, h_name.strip(), owner_name.strip(), lid.lower().strip(), hash_val(secret_key)))
+        c.execute("INSERT INTO staff_v2 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 1, 1)", (lid.lower().strip(), owner_name.strip(), hc, h_name.strip(), "Hospital Owner / Medical Director", hash_val(pw), hash_val(pin), av))
         conn.commit()
         conn.close()
         return True, "Hospitali imesajiliwa na kufungwa kwa siri ya mmiliki!"
-    except sqlite3.IntegrityError:
+    except psycopg2.IntegrityError:
+        conn.rollback()
         conn.close()
         return False, "Namba ya Hospitali au Email/Simu tayari imesajiliwa."
 
 def register_authorized_staff(h_code, secret_key, fname, role, lid, pw, pin, av):
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
     hc = h_code.upper().strip()
-    c.execute("SELECT hospital_name FROM hospitals WHERE hospital_code=? AND secret_key_hash=?", (hc, hash_val(secret_key)))
+    c.execute("SELECT hospital_name FROM hospitals WHERE hospital_code=%s AND secret_key_hash=%s", (hc, hash_val(secret_key)))
     hosp = c.fetchone()
     if not hosp:
         conn.close()
         return False, "Namba ya Hospitali au Neno la Siri la Mmiliki si sahihi. Ruhusa imekataliwa!"
     try:
-        c.execute("INSERT INTO staff_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 1)", (lid.lower().strip(), fname.strip(), hc, hosp[0], role.strip(), hash_val(pw), hash_val(pin), av))
+        c.execute("INSERT INTO staff_v2 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 0, 1)", (lid.lower().strip(), fname.strip(), hc, hosp[0], role.strip(), hash_val(pw), hash_val(pin), av))
         conn.commit()
         conn.close()
         return True, f"Umeunganishwa na {hosp[0]}!"
-    except sqlite3.IntegrityError:
+    except psycopg2.IntegrityError:
+        conn.rollback()
         conn.close()
         return False, "Email au Namba ya Simu tayari imesajiliwa."
 
 def login_staff(lid, h_code, pw):
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
     hc = h_code.upper().strip()
-    c.execute("SELECT s.full_name, h.hospital_name, s.role_title, s.avatar_b64, s.is_owner, s.is_active, s.hospital_code FROM staff_v2 s JOIN hospitals h ON s.hospital_code = h.hospital_code WHERE s.login_id=? AND s.hospital_code=? AND s.password_hash=?", (lid.lower().strip(), hc, hash_val(pw)))
+    c.execute("SELECT s.full_name, h.hospital_name, s.role_title, s.avatar_b64, s.is_owner, s.is_active, s.hospital_code FROM staff_v2 s JOIN hospitals h ON s.hospital_code = h.hospital_code WHERE s.login_id=%s AND s.hospital_code=%s AND s.password_hash=%s", (lid.lower().strip(), hc, hash_val(pw)))
     row = c.fetchone()
     conn.close()
     return row
 
 def reset_staff_pw(lid, h_code, pin, new_pw):
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT login_id FROM staff_v2 WHERE login_id=? AND hospital_code=? AND pin_hash=?", (lid.lower().strip(), h_code.upper().strip(), hash_val(pin)))
+    c.execute("SELECT login_id FROM staff_v2 WHERE login_id=%s AND hospital_code=%s AND pin_hash=%s", (lid.lower().strip(), h_code.upper().strip(), hash_val(pin)))
     if c.fetchone():
-        c.execute("UPDATE staff_v2 SET password_hash=? WHERE login_id=?", (hash_val(new_pw), lid.lower().strip()))
+        c.execute("UPDATE staff_v2 SET password_hash=%s WHERE login_id=%s", (hash_val(new_pw), lid.lower().strip()))
         conn.commit()
         conn.close()
         return True
@@ -148,119 +153,119 @@ def reset_staff_pw(lid, h_code, pin, new_pw):
     return False
 
 def update_hospital_security(hc, new_hname, new_secret):
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
     if new_hname.strip():
-        c.execute("UPDATE hospitals SET hospital_name=? WHERE hospital_code=?", (new_hname.strip(), hc))
-        c.execute("UPDATE staff_v2 SET facility_name=? WHERE hospital_code=?", (new_hname.strip(), hc))
+        c.execute("UPDATE hospitals SET hospital_name=%s WHERE hospital_code=%s", (new_hname.strip(), hc))
+        c.execute("UPDATE staff_v2 SET facility_name=%s WHERE hospital_code=%s", (new_hname.strip(), hc))
     if new_secret.strip():
-        c.execute("UPDATE hospitals SET secret_key_hash=? WHERE hospital_code=?", (hash_val(new_secret), hc))
+        c.execute("UPDATE hospitals SET secret_key_hash=%s WHERE hospital_code=%s", (hash_val(new_secret), hc))
     conn.commit()
     conn.close()
 
 def get_hospital_staff_list(hc):
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT login_id, full_name, role_title, is_owner, is_active FROM staff_v2 WHERE hospital_code=?", (hc,))
+    c.execute("SELECT login_id, full_name, role_title, is_owner, is_active FROM staff_v2 WHERE hospital_code=%s", (hc,))
     rows = c.fetchall()
     conn.close()
     return rows
 
 def toggle_staff_access(target_lid, hc, active_flag):
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
-    c.execute("UPDATE staff_v2 SET is_active=? WHERE login_id=? AND hospital_code=? AND is_owner=0", (active_flag, target_lid, hc))
+    c.execute("UPDATE staff_v2 SET is_active=%s WHERE login_id=%s AND hospital_code=%s AND is_owner=0", (active_flag, target_lid, hc))
     conn.commit()
     conn.close()
 
 def create_patient_visit(fid, op_no, pname, agesex, loc, symp, urg, ai_sum, vis_find):
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
     vdate = datetime.now().strftime("%Y-%m-%d %H:%M")
-    c.execute("INSERT INTO patient_visits (facility_id, visit_date, patient_op_no, patient_name, age_sex, location_type, symptoms_reported, urgency_level, ai_triage_summary, visual_findings, doctor_final_decision, prescription_notes, status, total_bill, amount_paid, balance_due, payment_method, ward_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 'Pending', 'Waiting')", (fid, vdate, op_no, pname, agesex, loc, symp, urg, ai_sum, vis_find, "Pending Doctor Review", "", "Waiting for Doctor"))
+    c.execute("INSERT INTO patient_visits (facility_id, visit_date, patient_op_no, patient_name, age_sex, location_type, symptoms_reported, urgency_level, ai_triage_summary, visual_findings, doctor_final_decision, prescription_notes, status, total_bill, amount_paid, balance_due, payment_method, ward_status) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 0, 0, 0, 'Pending', 'Waiting')", (fid, vdate, op_no, pname, agesex, loc, symp, urg, ai_sum, vis_find, "Pending Doctor Review", "", "Waiting for Doctor"))
     conn.commit()
     conn.close()
 
 def get_all_visits(fid):
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT id, visit_date, patient_op_no, patient_name, age_sex, location_type, symptoms_reported, urgency_level, ai_triage_summary, visual_findings, doctor_final_decision, prescription_notes, status, total_bill, amount_paid, balance_due, payment_method, ward_status FROM patient_visits WHERE facility_id=? ORDER BY id ASC", (fid,))
+    c.execute("SELECT id, visit_date, patient_op_no, patient_name, age_sex, location_type, symptoms_reported, urgency_level, ai_triage_summary, visual_findings, doctor_final_decision, prescription_notes, status, total_bill, amount_paid, balance_due, payment_method, ward_status FROM patient_visits WHERE facility_id=%s ORDER BY id ASC", (fid,))
     rows = c.fetchall()
     conn.close()
     return rows
 
 def complete_doctor_signoff(visit_id, fid, final_dec, rx_notes, t_bill, a_paid, p_method, w_stat):
     bal = max(0.0, float(t_bill) - float(a_paid))
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
-    c.execute("UPDATE patient_visits SET doctor_final_decision=?, prescription_notes=?, status='Completed & Signed Off', total_bill=?, amount_paid=?, balance_due=?, payment_method=?, ward_status=? WHERE id=? AND facility_id=?", (final_dec, rx_notes, float(t_bill), float(a_paid), bal, p_method, w_stat, visit_id, fid))
+    c.execute("UPDATE patient_visits SET doctor_final_decision=%s, prescription_notes=%s, status='Completed & Signed Off', total_bill=%s, amount_paid=%s, balance_due=%s, payment_method=%s, ward_status=%s WHERE id=%s AND facility_id=%s", (final_dec, rx_notes, float(t_bill), float(a_paid), bal, p_method, w_stat, visit_id, fid))
     conn.commit()
     conn.close()
 
 def settle_patient_debt(visit_id, fid, extra_paid):
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT total_bill, amount_paid FROM patient_visits WHERE id=? AND facility_id=?", (visit_id, fid))
+    c.execute("SELECT total_bill, amount_paid FROM patient_visits WHERE id=%s AND facility_id=%s", (visit_id, fid))
     row = c.fetchone()
     if row:
         new_paid = float(row[1]) + float(extra_paid)
         new_bal = max(0.0, float(row[0]) - new_paid)
-        c.execute("UPDATE patient_visits SET amount_paid=?, balance_due=? WHERE id=? AND facility_id=?", (new_paid, new_bal, visit_id, fid))
+        c.execute("UPDATE patient_visits SET amount_paid=%s, balance_due=%s WHERE id=%s AND facility_id=%s", (new_paid, new_bal, visit_id, fid))
         conn.commit()
     conn.close()
 
 def add_visitor_log(fid, v_name, v_id_phone, purpose, host_dept):
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
     now_dt = datetime.now()
-    c.execute("INSERT INTO visitors_log (facility_id, visit_date, time_in, time_out, visitor_name, id_or_phone, purpose, person_visited) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (fid, now_dt.strftime("%Y-%m-%d"), now_dt.strftime("%H:%M:%S"), "Ndani ya Kituo", v_name.strip(), v_id_phone.strip(), purpose.strip(), host_dept.strip()))
+    c.execute("INSERT INTO visitors_log (facility_id, visit_date, time_in, time_out, visitor_name, id_or_phone, purpose, person_visited) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)", (fid, now_dt.strftime("%Y-%m-%d"), now_dt.strftime("%H:%M:%S"), "Ndani ya Kituo", v_name.strip(), v_id_phone.strip(), purpose.strip(), host_dept.strip()))
     conn.commit()
     conn.close()
 
 def signout_visitor(vid, fid):
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
-    c.execute("UPDATE visitors_log SET time_out=? WHERE id=? AND facility_id=?", (datetime.now().strftime("%H:%M:%S"), vid, fid))
+    c.execute("UPDATE visitors_log SET time_out=%s WHERE id=%s AND facility_id=%s", (datetime.now().strftime("%H:%M:%S"), vid, fid))
     conn.commit()
     conn.close()
 
 def get_visitors(fid):
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT id, visit_date, time_in, time_out, visitor_name, id_or_phone, purpose, person_visited FROM visitors_log WHERE facility_id=? ORDER BY id ASC", (fid,))
+    c.execute("SELECT id, visit_date, time_in, time_out, visitor_name, id_or_phone, purpose, person_visited FROM visitors_log WHERE facility_id=%s ORDER BY id ASC", (fid,))
     rows = c.fetchall()
     conn.close()
     return rows
 
 def log_drug_stock(fid, drug_name, action_type, qty, supplier_or_notes):
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
     now_dt = datetime.now()
     signed_qty = int(qty) if action_type == "Imepokelewa (Stock In)" else -int(qty)
-    c.execute("INSERT INTO pharmacy_stock (facility_id, entry_date, entry_time, drug_name, action_type, qty_changed, notes) VALUES (?, ?, ?, ?, ?, ?, ?)", (fid, now_dt.strftime("%Y-%m-%d"), now_dt.strftime("%H:%M:%S"), drug_name.strip(), action_type, signed_qty, supplier_or_notes.strip()))
+    c.execute("INSERT INTO pharmacy_stock (facility_id, entry_date, entry_time, drug_name, action_type, qty_changed, notes) VALUES (%s, %s, %s, %s, %s, %s, %s)", (fid, now_dt.strftime("%Y-%m-%d"), now_dt.strftime("%H:%M:%S"), drug_name.strip(), action_type, signed_qty, supplier_or_notes.strip()))
     conn.commit()
     conn.close()
 
 def get_drug_stock(fid):
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT id, entry_date, entry_time, drug_name, action_type, qty_changed, notes FROM pharmacy_stock WHERE facility_id=? ORDER BY id ASC", (fid,))
+    c.execute("SELECT id, entry_date, entry_time, drug_name, action_type, qty_changed, notes FROM pharmacy_stock WHERE facility_id=%s ORDER BY id ASC", (fid,))
     rows = c.fetchall()
     conn.close()
     return rows
 
 def add_master_record(fid, facility, category, subject_name, details, amount_or_qty, recorded_by):
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
     now_dt = datetime.now()
-    c.execute("INSERT INTO hospital_master_archive (facility_id, facility_name, rec_date, rec_time, category, subject_name, details, amount_or_qty, recorded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (fid, facility, now_dt.strftime("%Y-%m-%d"), now_dt.strftime("%H:%M:%S"), category.strip(), subject_name.strip(), details.strip(), str(amount_or_qty).strip(), recorded_by))
+    c.execute("INSERT INTO hospital_master_archive (facility_id, facility_name, rec_date, rec_time, category, subject_name, details, amount_or_qty, recorded_by) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)", (fid, facility, now_dt.strftime("%Y-%m-%d"), now_dt.strftime("%H:%M:%S"), category.strip(), subject_name.strip(), details.strip(), str(amount_or_qty).strip(), recorded_by))
     conn.commit()
     conn.close()
 
 def get_master_records(fid):
-    conn = sqlite3.connect("hospital_emr_enterprise.db")
+    conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT id, facility_name, rec_date, rec_time, category, subject_name, details, amount_or_qty, recorded_by FROM hospital_master_archive WHERE facility_id=? ORDER BY id ASC", (fid,))
+    c.execute("SELECT id, facility_name, rec_date, rec_time, category, subject_name, details, amount_or_qty, recorded_by FROM hospital_master_archive WHERE facility_id=%s ORDER BY id ASC", (fid,))
     rows = c.fetchall()
     conn.close()
     return rows
@@ -270,7 +275,7 @@ if "health_logged_in" not in st.session_state:
 
 if not st.session_state.health_logged_in:
     st.title("🏥 AI Brain Health — Private Hospital & Clinical System")
-    st.caption("Mfumo Uliofungwa kwa Siri ya Mmiliki wa Hospitali • Hakuna Mtu Asiye na Ruhusa Anayeweza Kuingia")
+    st.caption("Mfumo Uliofungwa kwa Siri ya Mmiliki wa Hospitali • Kanzidata ya Kudumu (Cloud Persistent)")
     t_in, t_own, t_stf, t_fp = st.tabs(["🔑 Ingia (Hospital Login)", "🏛️ Sajili Hospitali Mpya (Owner Only)", "🩺 Sajili Mhudumu (Kwa Siri ya Mmiliki)", "🔄 Forgot Password"])
 
     with t_in:
@@ -357,7 +362,7 @@ with top2:
     st.markdown(f"""
     <div class="alert-normal">
         <h3 style="margin:0;">🏥 {st.session_state.h_facility} <span style="font-size:13px;">(Code: {st.session_state.h_login_id})</span></h3>
-        <p style="margin:4px 0 0 0;">👨‍⚕️ <b>{st.session_state.h_full_name}</b> • 🩺 {st.session_state.h_role} • 🛡️ Private Hospital System</p>
+        <p style="margin:4px 0 0 0;">👨‍⚕️ <b>{st.session_state.h_full_name}</b> • 🩺 {st.session_state.h_role} • 🛡️ Cloud Persistent Hospital EMR</p>
     </div>
     """, unsafe_allow_html=True)
 with top3:
@@ -434,6 +439,7 @@ tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8 = st.tabs([
     "🏛️ 7. Rekodi Zote za Hospitali",
     "🧮 8. Hesabu & Ripoti ya Siku"
 ])
+
 with tab1:
     st.subheader("🎙️ Mapokezi ya Haraka (Voice Auto-Intake) & Kamera ya Vidonda")
     next_op = f"OP-{datetime.now().year}-{len(all_hospital_visits) + 1:04d}"
@@ -444,7 +450,21 @@ with tab1:
         pat_name_in = st.text_input("👤 Jina la Mgonjwa (au sema kwenye sauti):")
     with p_c3:
         pat_age_sex = st.text_input("🎂 Umri & Jinsia:")
+
+    st.markdown("##### 🎤 Njia ya 1: Mgonjwa Azungumze Moja Kwa Moja")
+    pat_audio = st.audio_input(f"Gusa hapa uzungumze ({h_lang}):")
+    if pat_audio is not None:
+        ab = pat_audio.getvalue()
+        if st.session_state.get("last_pat_audio") != len(ab):
+            st.session_state.last_pat_audio = len(ab)
+            try:
+                tr = client.audio.transcriptions.create(file=("patient.wav", ab), model="whisper-large-v3-turbo", language=whisper_code, response_format="json")
+                st.session_state.captured_voice_text = tr.text.strip()
+            except Exception:
+                st.warning("🔇 Sijasikia vizuri sauti. Tafadhali rudia au andika hapa chini.")
+
     pat_symptoms_txt = st.text_area("✍️ Maelezo ya Dalili / Malalamiko ya Mgonjwa:", value=st.session_state.get("captured_voice_text", ""), height=95)
+
     st.markdown("##### 📸 Njia ya 2: Kamera ya Moja Kwa Moja au Pakia Picha ya Kidonda / Mwili (Optional)")
     cam_col1, cam_col2 = st.columns(2)
     with cam_col1:
@@ -460,46 +480,41 @@ with tab1:
         if not pat_symptoms_txt.strip() and wound_photo is None:
             st.warning("⚠️ Tafadhali rekodi sauti, andika dalili, au piga picha kwanza.")
         else:
-            with st.spinner("🧠 AI inachambua dalili, inatafuta picha za marejeleo, na kutuma ujumbe kwa daktari..."):
+            with st.spinner("🧠 AI inachambua picha, dalili za hatari, na kutuma ujumbe kwa daktari..."):
                 past_history = [v for v in all_hospital_visits if (pat_name_in.strip() and pat_name_in.lower().strip() in v[3].lower()) or (pat_op_no.strip() in v[2])]
                 hist_note = f"Patient has {len(past_history)} previous visit(s). Last visit ({past_history[-1][1]}): {past_history[-1][6]} -> Doctor Decision: {past_history[-1][10]}" if past_history else "First recorded visit in this facility."
 
                 visual_report = "No image uploaded."
                 if wound_photo is not None:
-                    b64_w = process_img(wound_photo)
-                    vis_prompt = f"You are a Clinical Visual Decision-Support Assistant in {h_country} ({care_setting}). Language: {h_lang}. Patient Symptoms: {pat_symptoms_txt or 'Visual inspection requested'}. RULES: 1. First explicitly describe the specific visual features observed in the image (color, borders, swelling, texture, location). 2. Use hedging language ('resembles', 'shares characteristics with') and list at least 3 distinct possibilities. 3. List at least 3 general clinical next steps/options for the doctor. 4. Advise verifying physical medication labels and state infant/personalized dosing is not provided. Respond in {h_lang}."
-                    vision_success = False
-                    last_err_msg = ""
-                    for m_id in ["meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.2-90b-vision-preview", "llama-3.2-11b-vision-preview"]:                      
-                        try:
-                            vr = client.chat.completions.create(model=m_id, messages=[{"role": "user", "content": [{"type": "text", "text": vis_prompt}, {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_w}"}}]}], temperature=0.2, max_tokens=1100)
-                            visual_report = vr.choices[0].message.content
-                            vision_success = True
-                            break
-                        except Exception as vis_err:
-                            last_err_msg = str(vis_err)
-                            continue
-                    if not vision_success:
-                        visual_report = f"⚠️ Imeshindwa kuchambua picha moja kwa moja ({last_err_msg}). Tafadhali daktari akague picha hii ana kwa ana."
+                    b64_w = process_img(wound_photo, (512, 512))
+                    vis_prompt = f"You are a Clinical Visual Decision-Support Assistant in {h_country} ({care_setting}). Language: {h_lang}. Patient Symptoms: {pat_symptoms_txt or 'Visual inspection requested'}. RULES: 1. First describe the visual appearance observed in the image (color, borders, swelling, texture). 2. Use hedging language ('resembles', 'shares characteristics with') and list at least 3 distinct possibilities. 3. List at least 3 general clinical next steps/options for the doctor. 4. Advise verifying physical medication labels and state infant/personalized dosing is not provided. Respond in {h_lang}."
+                    try:
+                        vr = client.chat.completions.create(model="meta-llama/llama-4-scout-17b-16e-instruct", messages=[{"role": "user", "content": [{"type": "text", "text": vis_prompt}, {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_w}"}}]}], temperature=0.2, max_tokens=1000)
+                        visual_report = vr.choices[0].message.content
+                    except Exception as vis_err:
+                        visual_report = f"⚠️ Ujumbe wa Kamera: {str(vis_err)}. Tafadhali daktari akague picha hii ana kwa ana."
 
                 triage_prompt = f"""You are an Emergency and Rural Clinical Triage AI supporting {st.session_state.h_facility} in {h_country} ({care_setting}). Language: {h_lang}.
-                Patient Name: '{pat_name_in or 'Mgonjwa'}' | Age/Sex: '{pat_age_sex}' | Symptoms: '{pat_symptoms_txt or 'Visual inspection only'}'.
+                Patient: '{pat_name_in or 'Mgonjwa'}' | Age/Sex: '{pat_age_sex}' | Symptoms: '{pat_symptoms_txt or 'Visual inspection'}'.
                 Past Record: '{hist_note}'. Visual Findings: '{visual_report}'.
-                Write a clear clinical report in {h_lang} with 5 sections separated strictly by '===SECTION===':
-                Section 1: Urgency Level ('EMERGENCY RED-FLAG (HATARI - DHARURA)', 'URGENT (HARAKA)', or 'ROUTINE (KAWAIDA)').
-                Section 2: Pre-Arrival Doctor Briefing (at least 3 differential possibilities using hedging language, clear explanation of symptoms for the doctor to confirm Yes/No, recommended lab/clinical checks, red-flag warnings, and rural referral advice). Never prescribe infant or personalized doses.
-                Section 3: Polite guidance to the patient directing them to see the doctor for final confirmation.
-                Section 4: Exact English medical search terms (3 to 5 words) for the top suspected clinical appearance so the doctor can inspect reference medical images on Google Images (output ONLY the search keywords, nothing else).
-                Section 5: A clean, well-labeled inline SVG anatomical/clinical illustration (width='600' height='240' viewBox='0 0 600 240' on a white background <rect width='600' height='240' fill='#ffffff' stroke='#000000' stroke-width='2'/>) illustrating the affected body area/symptom described by the patient with clear labels for the doctor to review."""
+                Return ONLY valid JSON with these 4 exact keys:
+                {{"urgency": "EMERGENCY RED-FLAG (HATARI - DHARURA) or URGENT (HARAKA) or ROUTINE (KAWAIDA)", "doctor_brief": "Detailed differential list (at least 3 possibilities with hedging language), lab checks, red flags, and rural referral advice in {h_lang}", "patient_message": "Short polite message to patient in {h_lang} asking them to see the doctor", "google_search_term": "2 to 4 English medical words describing the top suspected condition for image search"}}"""
 
-                tr_res = client.chat.completions.create(model="openai/gpt-oss-120b", messages=[{"role": "user", "content": triage_prompt}], temperature=0.2, max_tokens=1800)
-                raw_out = tr_res.choices[0].message.content
-                parts = raw_out.split("===SECTION===")
-                urg_lvl = parts[0].strip() if len(parts) >= 1 else "ROUTINE (KAWAIDA)"
-                doc_brief = parts[1].strip() if len(parts) >= 2 else raw_out
-                pat_msg = parts[2].strip() if len(parts) >= 3 else f"Asante {pat_name_in or 'Mgonjwa'}, taarifa zako zimehifadhiwa na kutumwa kwa daktari."
-                img_query = parts[3].strip().replace('"', '') if len(parts) >= 4 else (pat_symptoms_txt[:40] or "clinical skin condition")
-                med_svg = parts[4].strip() if len(parts) >= 5 else ""
+                tr_res = client.chat.completions.create(model="openai/gpt-oss-120b", messages=[{"role": "user", "content": triage_prompt}], temperature=0.2, max_tokens=1500)
+                raw_out = tr_res.choices[0].message.content.strip()
+                if "```json" in raw_out:
+                    raw_out = raw_out.split("```json", 1)[1].split("```", 1)[0].strip()
+                elif "```" in raw_out:
+                    raw_out = raw_out.split("```", 1)[1].split("```", 1)[0].strip()
+                try:
+                    jdata = json.loads(raw_out)
+                except Exception:
+                    jdata = {"urgency": "ROUTINE (KAWAIDA)", "doctor_brief": raw_out, "patient_message": f"Asante {pat_name_in or 'Mgonjwa'}, taarifa zako zimetumwa kwa daktari.", "google_search_term": pat_symptoms_txt[:35] or "clinical condition"}
+
+                urg_lvl = jdata.get("urgency", "ROUTINE (KAWAIDA)")
+                doc_brief = jdata.get("doctor_brief", "")
+                pat_msg = jdata.get("patient_message", "")
+                img_query = str(jdata.get("google_search_term", ""))[:45]
 
                 create_patient_visit(st.session_state.h_login_id, pat_op_no, pat_name_in.strip() or "Mgonjwa", pat_age_sex or "Haijatajwa", care_setting, pat_symptoms_txt or "Uchunguzi wa Picha", urg_lvl, doc_brief, visual_report)
                 st.session_state.last_patient_msg = pat_msg
@@ -507,10 +522,8 @@ with tab1:
                 st.session_state.last_doc_brief = doc_brief
                 st.session_state.last_vis_rep = visual_report
                 st.session_state.last_img_query = img_query
-                st.session_state.last_med_svg = med_svg
 
     if "last_patient_msg" in st.session_state:
-        import urllib.parse
         st.markdown("---")
         if "EMERGENCY" in st.session_state.get("last_urg", "").upper() or "HATARI" in st.session_state.get("last_urg", "").upper():
             st.error(f"🚨 **{st.session_state.last_urg}** — Tafadhali mpeleke mgonjwa chumba cha dharura mara moja!")
@@ -519,22 +532,10 @@ with tab1:
 
         st.markdown(f"**🗣️ Ujumbe Kwa Mgonjwa:**\n{st.session_state.last_patient_msg}")
 
-        q_ref = st.session_state.get("last_img_query", "")
+        q_ref = st.session_state.get("last_img_query", "").strip()
         if q_ref:
-            g_img_url = urllib.parse.urlunparse(("https", "www." + "google.com", "/search", "", urllib.parse.urlencode({"tbm": "isch", "q": f"{q_ref} clinical medical"}), ""))
+            g_img_url = urllib.parse.urlunparse(("https", "https://google.com", "/search", "", urllib.parse.urlencode({"tbm": "isch", "q": f"{q_ref} clinical medical"}), ""))
             st.link_button(f"🖼️ Tazama Picha Halisi za '{q_ref}' Kwenye Google Images (Kwa Uthibitisho wa Daktari)", g_img_url, use_container_width=True)
-
-        svg_code = st.session_state.get("last_med_svg", "")
-        if "<svg" in svg_code and "</svg>" in svg_code:
-            clean_svg = svg_code[svg_code.find("<svg"):svg_code.rfind("</svg>") + 6]
-            st.markdown(f'<div style="background:#FFFFFF; padding:10px; border-radius:10px; text-align:center; margin:10px 0;">{clean_svg}</div>', unsafe_allow_html=True)
-
-        if st.session_state.get("last_vis_rep") and st.session_state.last_vis_rep != "No image uploaded.":
-            st.markdown("#### 👁️ Matokeo ya Uchambuzi wa Picha Iliyopigwa:")
-            st.markdown(st.session_state.last_vis_rep)
-
-        with st.expander("📋 Maelezo ya Hali Zinazofanana Kwa Daktari Kuthibitisha (Ndiyo / Hapana)", expanded=True):
-            st.markdown(st.session_state.get("last_doc_brief", ""))
 with tab2:
     st.subheader("👨‍⚕️ Ujumbe wa Kabla ya Mgonjwa Kuingia, Wodi & Malipo")
     if waiting_patients:
@@ -590,12 +591,12 @@ with tab2:
         calc_debt = max(0.0, t_bill_in - a_paid_in)
         st.info(f"🧾 **Deni Lililobaki (Balance Due): {calc_debt:,.2f}**")
 
-        if st.button("✅ Thibitisha Uamuzi, Wodi, Malipo & Hifadhi Kwenye Excel", use_container_width=True):
+        if st.button("✅ Thibitisha Uamuzi, Wodi, Malipo & Hifadhi Kwenye Cloud EMR", use_container_width=True):
             if final_diagnosis_txt.strip():
                 signed_note = f"[Signed by {st.session_state.h_full_name} ({st.session_state.h_role})]: {final_diagnosis_txt.strip()}"
                 complete_doctor_signoff(cur_v[0], st.session_state.h_login_id, signed_note, final_rx_txt.strip(), t_bill_in, a_paid_in, p_meth_in, ward_choice)
                 st.session_state.doc_voice_notes = ""
-                st.success("✅ Rekodi imehifadhiwa kwenye Excel EMR!")
+                st.success("✅ Rekodi imehifadhiwa kwenye Cloud EMR!")
                 st.rerun()
             else:
                 st.warning("⚠️ Tafadhali weka uamuzi wa mwisho wa daktari kabla ya kuhifadhi.")
@@ -811,6 +812,11 @@ with tab8:
         st.markdown(f"#### 4️⃣ Rekodi Nyingine za Hospitali Tarehe {sel_d_str}")
         st.dataframe(pd.DataFrame(day_master, columns=["ID", "Hospitali", "Tarehe", "Saa", "Kitengo", "Mhusika/Kifaa", "Maelezo", "Kiasi/Idadi", "Aliyerekodi"]), use_container_width=True)
         
+    
+            
+                
+                    
 
+                    
     
-    
+        
