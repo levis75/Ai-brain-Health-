@@ -27,7 +27,11 @@ h1, h2 {
     -webkit-text-fill-color: transparent;
     font-weight: 800 !important;
 }
-[data-testid="stAlert"] {
+[data-testid="stAlert"], [data-baseweb="notification"], [data-baseweb="notification"] > div {
+    background-color: #0F172A !important;
+    border: 1px solid #38BDF8 !important;
+    color: #F8FAFC !important;
+}
     background-color: rgba(15, 23, 42, 0.95) !important;
     border: 1px solid #38BDF8 !important;
     color: #F8FAFC !important;
