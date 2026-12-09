@@ -470,18 +470,36 @@ with tab1:
                 hist_note = f"Patient has {len(past_history)} previous visit(s). Last visit ({past_history[0][1]}): {past_history[0][6]} -> Doctor Decision: {past_history[0][10]}" if past_history else "First recorded visit in this facility."
 
                 visual_report = "No image uploaded."
-                if wound_photo:
+    wound_photo = st.file_uploader("📷 Piga / Pakia Picha ya Kidonda au Sehemu Yenye Tatizo:", type=["jpg", "jpeg", "png", "webp"])
+    if wound_photo is not None:
+        st.image(wound_photo, caption="📸 Picha Iliyopigwa / Kupakiwa ya Mgonjwa", width=320)
+
+    if st.button("⚡ Changanua Dalili, Tuma Tahadhari Kwa Daktari & Hifadhi Kwenye Foleni", use_container_width=True):
+        if not pat_symptoms_txt.strip() and not wound_photo:
+            st.warning("⚠️ Tafadhali rekodi sauti, andika dalili, au pakia picha ya kidonda kwanza.")
+        else:
+            with st.spinner("🧠 AI inachambua picha, dalili za hatari, na kutuma ujumbe kwa daktari..."):
+                past_history = [v for v in all_hospital_visits if (pat_name_in.strip() and pat_name_in.lower().strip() in v[3].lower()) or (pat_op_no.strip() in v[2])]
+                hist_note = f"Patient has {len(past_history)} previous visit(s). Last visit ({past_history[0][1]}): {past_history[0][6]} -> Doctor Decision: {past_history[0][10]}" if past_history else "First recorded visit in this facility."
+
+                visual_report = "No image uploaded."
+                if wound_photo is not None:
                     b64_w = process_img(wound_photo)
-                    vis_prompt = f"You are a Clinical Visual Decision-Support Assistant in {h_country} ({care_setting}). Language: {h_lang}. Patient Symptoms: {pat_symptoms_txt}. RULES: 1. First describe the specific visual features observed in the image. 2. Use hedging language and list at least 3 distinct possibilities. 3. List at least 3 general clinical next steps/options for the doctor. 4. Advise verifying physical medication labels and state infant/personalized dosing is not provided. Respond in {h_lang}."
-                    for m_id in ["meta-llama/llama-4-scout-17b-16e-instruct", "qwen/qwen3.8-27b", "meta-llama/llama-4-maverick-17b-128e-instruct"]:
+                    vis_prompt = f"You are a Clinical Visual Decision-Support Assistant in {h_country} ({care_setting}). Language: {h_lang}. Patient Symptoms: {pat_symptoms_txt or 'Visual inspection requested'}. RULES: 1. First explicitly describe the specific visual features observed in the image (color, borders, swelling, texture, location). 2. Use hedging language ('resembles', 'shares characteristics with') and list at least 3 distinct possibilities. 3. List at least 3 general clinical next steps/options for the doctor. 4. Advise verifying physical medication labels and state infant/personalized dosing is not provided. Respond in {h_lang}."
+                    vision_success = False
+                    for m_id in ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"]:
                         try:
                             vr = client.chat.completions.create(model=m_id, messages=[{"role": "user", "content": [{"type": "text", "text": vis_prompt}, {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_w}"}}]}], temperature=0.2, max_tokens=1100)
                             visual_report = vr.choices[0].message.content
+                            vision_success = True
                             break
-                        except Exception:
+                        except Exception as vis_err:
+                            last_err_msg = str(vis_err)
                             continue
+                    if not vision_success:
+                        visual_report = f"⚠️ Imeshindwa kuchambua picha moja kwa moja ({last_err_msg}). Tafadhali daktari akague picha hii ana kwa ana."
 
-                triage_prompt = f"You are an Emergency and Rural Clinical Triage AI supporting {st.session_state.h_facility} in {h_country} ({care_setting}). Language: {h_lang}. Patient Name: '{pat_name_in or 'Mgonjwa'}' | Age/Sex: '{pat_age_sex}' | Symptoms: '{pat_symptoms_txt}'. Past Record: '{hist_note}'. Visual Findings: '{visual_report}'. Write a clear clinical report in {h_lang} with 3 sections separated by '===SECTION===': Section 1: Urgency Level ('EMERGENCY RED-FLAG (HATARI - DHARURA)', 'URGENT (HARAKA)', or 'ROUTINE (KAWAIDA)'). Section 2: Pre-Arrival Doctor Briefing (at least 3 differential possibilities, recommended lab/clinical checks, red-flag warnings, and rural referral advice). Section 3: Polite guidance to the patient directing them to see the doctor for final confirmation. Never prescribe infant or personalized doses."
+                triage_prompt = f"You are an Emergency and Rural Clinical Triage AI supporting {st.session_state.h_facility} in {h_country} ({care_setting}). Language: {h_lang}. Patient Name: '{pat_name_in or 'Mgonjwa'}' | Age/Sex: '{pat_age_sex}' | Symptoms: '{pat_symptoms_txt or 'Visual inspection only'}'. Past Record: '{hist_note}'. Visual Findings: '{visual_report}'. Write a clear clinical report in {h_lang} with 3 sections separated by '===SECTION===': Section 1: Urgency Level ('EMERGENCY RED-FLAG (HATARI - DHARURA)', 'URGENT (HARAKA)', or 'ROUTINE (KAWAIDA)'). Section 2: Pre-Arrival Doctor Briefing (at least 3 differential possibilities, recommended lab/clinical checks, red-flag warnings, and rural referral advice). Section 3: Polite guidance to the patient directing them to see the doctor for final confirmation. Never prescribe infant or personalized doses."
                 tr_res = client.chat.completions.create(model="openai/gpt-oss-120b", messages=[{"role": "user", "content": triage_prompt}], temperature=0.2, max_tokens=1400)
                 raw_out = tr_res.choices[0].message.content
                 parts = raw_out.split("===SECTION===")
@@ -489,7 +507,7 @@ with tab1:
                 doc_brief = parts[1].strip() if len(parts) >= 2 else raw_out
                 pat_msg = parts[2].strip() if len(parts) >= 3 else f"Asante {pat_name_in or 'Mgonjwa'}, taarifa zako zimehifadhiwa na kutumwa kwa daktari. Tafadhali muone daktari sasa ili athibitishe."
 
-                create_patient_visit(st.session_state.h_login_id, pat_op_no, pat_name_in.strip() or "Mgonjwa", pat_age_sex or "Haijatajwa", care_setting, pat_symptoms_txt, urg_lvl, doc_brief, visual_report)
+                create_patient_visit(st.session_state.h_login_id, pat_op_no, pat_name_in.strip() or "Mgonjwa", pat_age_sex or "Haijatajwa", care_setting, pat_symptoms_txt or "Uchunguzi wa Picha", urg_lvl, doc_brief, visual_report)
                 st.session_state.last_patient_msg = pat_msg
                 st.session_state.last_urg = urg_lvl
                 st.session_state.last_doc_brief = doc_brief
@@ -502,12 +520,11 @@ with tab1:
         else:
             st.success(f"✅ **Taarifa Zimetumwa Kwa Daktari ({st.session_state.get('last_urg', '')})**")
         st.markdown(f"**🗣️ Ujumbe Kwa Mgonjwa:**\n{st.session_state.last_patient_msg}")
+        if st.session_state.get("last_vis_rep") and st.session_state.last_vis_rep != "No image uploaded.":
+            st.markdown("#### 👁️ Matokeo ya Uchambuzi wa Picha ya Kidonda / Ngozi:")
+            st.markdown(st.session_state.last_vis_rep)
         with st.expander("📋 Muhtasari Uliotumwa Kwa Daktari (Pre-Arrival Doctor Briefing)", expanded=True):
             st.markdown(st.session_state.get("last_doc_brief", ""))
-        if st.session_state.get("last_vis_rep") and st.session_state.last_vis_rep != "No image uploaded.":
-            with st.expander("👁️ Matokeo ya Uchambuzi wa Picha ya Kidonda / Ngozi", expanded=True):
-                st.markdown(st.session_state.last_vis_rep)
-
 with tab2:
     st.subheader("👨‍⚕️ Ujumbe wa Kabla ya Mgonjwa Kuingia, Uamuzi wa Daktari & Malipo")
     if waiting_patients:
