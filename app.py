@@ -481,7 +481,7 @@ with tab1:
     wound_photo = live_cam if live_cam is not None else up_photo
     if wound_photo is not None:
         st.image(wound_photo, caption="📸 Picha Iliyochukuliwa ya Mgonjwa", width=320)
-            if st.button("⚡ Changanua Dalili, Leta Picha za Marejeleo & Tuma Kwa Daktari", use_container_width=True):
+    if st.button("⚡ Changanua Dalili, Leta Picha za Marejeleo & Tuma Kwa Daktari", use_container_width=True):
         if not pat_symptoms_txt.strip() and wound_photo is None:
             st.warning("⚠️ Tafadhali rekodi sauti, andika dalili, au piga picha kwanza.")
         else:
