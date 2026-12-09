@@ -321,7 +321,7 @@ if not st.session_state.health_logged_in:
         s_rl = st.selectbox("🩺 Wadhifa:", ["Doctor / Medical Officer", "Clinical Officer", "Nurse / Triage Officer", "Pharmacist / Lab Technologist", "Reception / Records Officer", "Community Health Promoter (CHP)"])
         s_id = st.text_input("📧 Email au Simu Yako:")
         s_pw = st.text_input("🔒 Weka Password Yako:", type="password")
-        s_pn = st.text_input("🛡️ Recovery PIN (4-6 digits):", max_chars=6)
+        s_pn = st.text_input("🛡️ Recovery PIN (4-6 digits):", max_chars=6, key="s_pn")
         s_av = st.file_uploader("📸 Optional: Picha Yako:", type=["jpg", "jpeg", "png", "webp"], key="s_av")
         if st.button("✅ Jiunge na Hospitali", use_container_width=True):
             if s_hc and s_sec and s_nm and s_id and len(s_pw) >= 4 and len(s_pn) >= 4:
