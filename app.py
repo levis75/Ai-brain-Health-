@@ -30,6 +30,7 @@ h1, h2 {
 [data-testid="stAlert"] p, [data-testid="stAlert"] span, [data-testid="stAlert"] div { color: #0F172A !important; font-weight: 600 !important; }
 input, textarea, select { background-color: #FFFFFF !important; color: #000000 !important; -webkit-text-fill-color: #000000 !important; font-weight: 600 !important; }
 div.stButton > button {
+div.stLinkButton > a { background: linear-gradient(135deg, #0284C7, #059669) !important; color: #FFFFFF !important; border-radius: 12px !important; font-weight: 700 !important; }
     background: linear-gradient(135deg, #059669 0%, #0284C7 50%, #0D9488 100%);
     color: #FFFFFF !important;
     border: 1px solid rgba(255, 255, 255, 0.35);
@@ -469,7 +470,7 @@ with tab1:
                     vis_prompt = f"You are a Clinical Visual Decision-Support Assistant in {h_country} ({care_setting}). Language: {h_lang}. Patient Symptoms: {pat_symptoms_txt or 'Visual inspection requested'}. RULES: 1. First explicitly describe the specific visual features observed in the image (color, borders, swelling, texture, location). 2. Use hedging language ('resembles', 'shares characteristics with') and list at least 3 distinct possibilities. 3. List at least 3 general clinical next steps/options for the doctor. 4. Advise verifying physical medication labels and state infant/personalized dosing is not provided. Respond in {h_lang}."
                     vision_success = False
                     last_err_msg = ""
-                    for m_id in ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"]:
+                    for m_id in ["meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.2-90b-vision-preview", "llama-3.2-11b-vision-preview"]:                      
                         try:
                             vr = client.chat.completions.create(model=m_id, messages=[{"role": "user", "content": [{"type": "text", "text": vis_prompt}, {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_w}"}}]}], temperature=0.2, max_tokens=1100)
                             visual_report = vr.choices[0].message.content
