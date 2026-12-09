@@ -443,6 +443,7 @@ with tab1:
         pat_name_in = st.text_input("👤 Jina la Mgonjwa (au sema kwenye sauti):")
     with p_c3:
         pat_age_sex = st.text_input("🎂 Umri & Jinsia:")
+    pat_symptoms_txt = st.text_area("✍️ Maelezo ya Dalili / Malalamiko ya Mgonjwa:", value=st.session_state.get("captured_voice_text", ""), height=95)
     st.markdown("##### 📸 Njia ya 2: Kamera ya Moja Kwa Moja au Pakia Picha ya Kidonda / Mwili (Optional)")
     cam_col1, cam_col2 = st.columns(2)
     with cam_col1:
