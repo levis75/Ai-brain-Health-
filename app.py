@@ -474,17 +474,7 @@ with tab4:
 
     if active_med_q:
         st.session_state.med_chat.append({"role": "user", "content": active_med_q})
-        med_sys = f"""
-        You are a Clinical Decision-Support AI assisting {st.session_state.h_full_name} ({st.session_state.h_role}) at {st.session_state.h_facility} in {h_country} ({care_setting}).
-        Preferred Language: {h_lang}.
-        STRICT CLINICAL SAFETY RULES:
-        1. Respond strictly based on what the patient or doctor stated. Never invent symptoms or facts.
-        2. If you do not know a medication or condition with certainty, explicitly state: "Sijui kwa uhakika kuhusu hilo — linahitaji vipimo rasmi na tathmini ya daktari" (or equivalent in {h_lang}) and NEVER guess.
-        3. When discussing possible conditions, always use hedging language and list at least 3 distinct possibilities rather than a single definitive diagnosis.
-        4. When discussing treatments, list at least 3 general options, remind the user to verify physical medication labels, and NEVER provide infant dosages or personalized dosage calculations.
-        5. Always remind that the doctor makes the final clinical decision.
-        Respond fluently in {h_lang}.
-        """
+        med_sys = f"You are a Clinical Decision-Support AI assisting {st.session_state.h_full_name} ({st.session_state.h_role}) at {st.session_state.h_facility} in {h_country} ({care_setting}). Preferred Language: {h_lang}. RULES: 1. Respond strictly based on what the patient or doctor stated. 2. If unsure of a medication or condition, state clearly that you do not know with certainty and recommend lab tests and doctor evaluation. 3. Use hedging language and list at least 3 distinct possibilities rather than a single diagnosis. 4. List at least 3 general options, advise verifying physical labels, and NEVER provide infant dosages or personalized dosage calculations. 5. Remind that the doctor makes the final clinical decision. Respond fluently in {h_lang}."
         msgs = [{"role": "system", "content": med_sys}] + st.session_state.med_chat[-10:]
         with st.spinner("🩺 AI inachambua kwa umakini..."):
             mr = client.chat.completions.create(model="openai/gpt-oss-120b", messages=msgs, temperature=0.2, max_tokens=1500)
