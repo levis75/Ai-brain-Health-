@@ -442,6 +442,11 @@ tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8 = st.tabs([
 
 with tab1:
     st.subheader("🎙️ Mapokezi ya Haraka (Voice Auto-Intake) & Kamera ya Vidonda")
+    if st.button("🧹 Mgonjwa Mpya (Safisha Fomu & Picha ya Awali)"):
+        for k in ["captured_voice_text", "last_patient_msg", "last_urg", "last_doc_brief", "last_vis_rep", "last_img_query", "last_fetched_imgs"]:
+            st.session_state.pop(k, None)
+        st.rerun()
+
     next_op = f"OP-{datetime.now().year}-{len(all_hospital_visits) + 1:04d}"
     p_c1, p_c2, p_c3 = st.columns(3)
     with p_c1:
@@ -451,7 +456,7 @@ with tab1:
     with p_c3:
         pat_age_sex = st.text_input("🎂 Umri & Jinsia:")
 
-    st.markdown("##### 🎤 Njia ya 1: Mgonjwa Azungumze Moja Kwa Moja")
+    st.markdown("##### 🎤 Njia ya 1: Mgonjwa Azungumze Moja Kwa Moja (Sema Dalili Kisha Bonyeza Stop)")
     pat_audio = st.audio_input(f"Gusa hapa uzungumze ({h_lang}):")
     if pat_audio is not None:
         ab = pat_audio.getvalue()
@@ -459,13 +464,14 @@ with tab1:
             st.session_state.last_pat_audio = len(ab)
             try:
                 tr = client.audio.transcriptions.create(file=("patient.wav", ab), model="whisper-large-v3-turbo", language=whisper_code, response_format="json")
-                st.session_state.captured_voice_text = tr.text.strip()
+                if len(tr.text.strip()) >= 3:
+                    st.session_state.captured_voice_text = tr.text.strip()
             except Exception:
                 st.warning("🔇 Sijasikia vizuri sauti. Tafadhali rudia au andika hapa chini.")
 
     pat_symptoms_txt = st.text_area("✍️ Maelezo ya Dalili / Malalamiko ya Mgonjwa:", value=st.session_state.get("captured_voice_text", ""), height=95)
 
-    st.markdown("##### 📸 Njia ya 2: Kamera ya Moja Kwa Moja au Pakia Picha ya Kidonda / Mwili (Optional)")
+    st.markdown("##### 📸 Njia ya 2: Kamera ya Moja Kwa Moja au Pakia Picha ya Sehemu Yenye Tatizo")
     cam_col1, cam_col2 = st.columns(2)
     with cam_col1:
         live_cam = st.camera_input("📷 Piga Picha Moja Kwa Moja na Kamera:")
@@ -475,46 +481,68 @@ with tab1:
     wound_photo = live_cam if live_cam is not None else up_photo
     if wound_photo is not None:
         st.image(wound_photo, caption="📸 Picha Iliyochukuliwa ya Mgonjwa", width=320)
-
-    if st.button("⚡ Changanua Dalili, Tafuta Picha za Marejeleo & Tuma Kwa Daktari", use_container_width=True):
+            if st.button("⚡ Changanua Dalili, Leta Picha za Marejeleo & Tuma Kwa Daktari", use_container_width=True):
         if not pat_symptoms_txt.strip() and wound_photo is None:
             st.warning("⚠️ Tafadhali rekodi sauti, andika dalili, au piga picha kwanza.")
         else:
-            with st.spinner("🧠 AI inachambua picha, dalili za hatari, na kutuma ujumbe kwa daktari..."):
+            with st.spinner("🧠 AI inachunguza picha halisi ya mwili na kutafuta picha za marejeleo..."):
+                import requests
                 past_history = [v for v in all_hospital_visits if (pat_name_in.strip() and pat_name_in.lower().strip() in v[3].lower()) or (pat_op_no.strip() in v[2])]
                 hist_note = f"Patient has {len(past_history)} previous visit(s). Last visit ({past_history[-1][1]}): {past_history[-1][6]} -> Doctor Decision: {past_history[-1][10]}" if past_history else "First recorded visit in this facility."
 
                 visual_report = "No image uploaded."
                 if wound_photo is not None:
                     b64_w = process_img(wound_photo, (512, 512))
-                    vis_prompt = f"You are a Clinical Visual Decision-Support Assistant in {h_country} ({care_setting}). Language: {h_lang}. Patient Symptoms: {pat_symptoms_txt or 'Visual inspection requested'}. RULES: 1. First describe the visual appearance observed in the image (color, borders, swelling, texture). 2. Use hedging language ('resembles', 'shares characteristics with') and list at least 3 distinct possibilities. 3. List at least 3 general clinical next steps/options for the doctor. 4. Advise verifying physical medication labels and state infant/personalized dosing is not provided. Respond in {h_lang}."
+                    vis_prompt = f"""You are a Clinical Visual Decision-Support Assistant in {h_country} ({care_setting}). Language: {h_lang}.
+                    Reported Text Symptoms: '{pat_symptoms_txt or "None provided - rely strictly on the image"}'.
+                    STRICT RULES:
+                    1. First identify the EXACT anatomical body part shown in the image (e.g. hand/wrist/fingers, foot/leg, arm, face, skin) and explicitly describe the visual features observed (swelling, lump, color, borders, texture). NEVER mention eyes or unrelated body parts unless they are actually shown in the image!
+                    2. Use hedging language ('resembles', 'shares characteristics with') and list at least 3 distinct clinical possibilities matching ONLY the visible body part and symptoms.
+                    3. List at least 3 general clinical next steps/options for the doctor.
+                    4. Advise verifying physical medication labels and state infant/personalized dosing is not provided. Respond in {h_lang}."""
                     try:
-                        vr = client.chat.completions.create(model="meta-llama/llama-4-scout-17b-16e-instruct", messages=[{"role": "user", "content": [{"type": "text", "text": vis_prompt}, {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_w}"}}]}], temperature=0.2, max_tokens=1000)
+                        vr = client.chat.completions.create(model="meta-llama/llama-4-scout-17b-16e-instruct", messages=[{"role": "user", "content": [{"type": "text", "text": vis_prompt}, {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64_w}"}}]}], temperature=0.1, max_tokens=1000)
                         visual_report = vr.choices[0].message.content
                     except Exception as vis_err:
                         visual_report = f"⚠️ Ujumbe wa Kamera: {str(vis_err)}. Tafadhali daktari akague picha hii ana kwa ana."
 
                 triage_prompt = f"""You are an Emergency and Rural Clinical Triage AI supporting {st.session_state.h_facility} in {h_country} ({care_setting}). Language: {h_lang}.
-                Patient: '{pat_name_in or 'Mgonjwa'}' | Age/Sex: '{pat_age_sex}' | Symptoms: '{pat_symptoms_txt or 'Visual inspection'}'.
-                Past Record: '{hist_note}'. Visual Findings: '{visual_report}'.
+                Patient: '{pat_name_in or 'Mgonjwa'}' | Age/Sex: '{pat_age_sex}' | Typed/Spoken Symptoms: '{pat_symptoms_txt or 'See Visual Findings'}'.
+                Visual Findings from Camera: '{visual_report}'.
+                CRITICAL INSTRUCTION: Base your analysis strictly on the Visual Findings body part (if a photo was uploaded) and the patient's symptoms. Never invent unrelated conditions.
                 Return ONLY valid JSON with these 4 exact keys:
-                {{"urgency": "EMERGENCY RED-FLAG (HATARI - DHARURA) or URGENT (HARAKA) or ROUTINE (KAWAIDA)", "doctor_brief": "Detailed differential list (at least 3 possibilities with hedging language), lab checks, red flags, and rural referral advice in {h_lang}", "patient_message": "Short polite message to patient in {h_lang} asking them to see the doctor", "google_search_term": "2 to 4 English medical words describing the top suspected condition for image search"}}"""
+                {{"urgency": "EMERGENCY RED-FLAG (HATARI - DHARURA) or URGENT (HARAKA) or ROUTINE (KAWAIDA)", "doctor_brief": "Detailed differential list (at least 3 possibilities with hedging language), lab/imaging checks, red flags, and referral advice in {h_lang}", "patient_message": "Short polite message to patient in {h_lang} matching the exact body part/symptoms and asking them to see the doctor", "medical_search_term": "2 to 3 simple English medical words for the top suspected condition (e.g. ganglion cyst wrist, leg edema, skin rash)"}}"""
 
-                tr_res = client.chat.completions.create(model="openai/gpt-oss-120b", messages=[{"role": "user", "content": triage_prompt}], temperature=0.2, max_tokens=1500)
+                tr_res = client.chat.completions.create(model="openai/gpt-oss-120b", messages=[{"role": "user", "content": triage_prompt}], temperature=0.1, max_tokens=1500)
                 raw_out = tr_res.choices[0].message.content.strip()
                 if "```json" in raw_out:
-                    raw_out = raw_out.split("```json", 1)[1].split("```", 1)[0].strip()
+                    raw_out = raw_out.split("```json", 1)[1].split("```", 1).strip()
                 elif "```" in raw_out:
-                    raw_out = raw_out.split("```", 1)[1].split("```", 1)[0].strip()
+                    raw_out = raw_out.split("```", 1).split("```", 1)[0].strip()
                 try:
                     jdata = json.loads(raw_out)
                 except Exception:
-                    jdata = {"urgency": "ROUTINE (KAWAIDA)", "doctor_brief": raw_out, "patient_message": f"Asante {pat_name_in or 'Mgonjwa'}, taarifa zako zimetumwa kwa daktari.", "google_search_term": pat_symptoms_txt[:35] or "clinical condition"}
+                    jdata = {"urgency": "ROUTINE (KAWAIDA)", "doctor_brief": raw_out, "patient_message": f"Asante {pat_name_in or 'Mgonjwa'}, taarifa zako zimetumwa kwa daktari.", "medical_search_term": pat_symptoms_txt[:30] or "hand swelling"}
 
                 urg_lvl = jdata.get("urgency", "ROUTINE (KAWAIDA)")
                 doc_brief = jdata.get("doctor_brief", "")
                 pat_msg = jdata.get("patient_message", "")
-                img_query = str(jdata.get("google_search_term", ""))[:45]
+                img_query = str(jdata.get("medical_search_term", ""))[:40].strip()
+
+                fetched_imgs = []
+                if img_query:
+                    try:
+                        wm_url = "https://wikimedia.org"
+                        wm_params = {"action": "query", "generator": "search", "gsrsearch": f"filetype:bitmap {img_query}", "gsrnamespace": 6, "gsrlimit": 4, "prop": "imageinfo", "iiprop": "url", "iiurlwidth": 400, "format": "json"}
+                        wm_res = requests.get(wm_url, params=wm_params, headers={"User-Agent": "AIBrainHealthEMR/1.0"}, timeout=6).json()
+                        pages = wm_res.get("query", {}).get("pages", {})
+                        for pid, pinfo in pages.items():
+                            ii = pinfo.get("imageinfo", [{}])[0]
+                            thumb = ii.get("thumburl") or ii.get("url")
+                            if thumb and any(thumb.lower().endswith(ext) for ext in [".jpg", ".jpeg", ".png"]):
+                                fetched_imgs.append((thumb, pinfo.get("title", "").replace("File:", "")[:60]))
+                    except Exception:
+                        pass
 
                 create_patient_visit(st.session_state.h_login_id, pat_op_no, pat_name_in.strip() or "Mgonjwa", pat_age_sex or "Haijatajwa", care_setting, pat_symptoms_txt or "Uchunguzi wa Picha", urg_lvl, doc_brief, visual_report)
                 st.session_state.last_patient_msg = pat_msg
@@ -522,6 +550,7 @@ with tab1:
                 st.session_state.last_doc_brief = doc_brief
                 st.session_state.last_vis_rep = visual_report
                 st.session_state.last_img_query = img_query
+                st.session_state.last_fetched_imgs = fetched_imgs[:3]
 
     if "last_patient_msg" in st.session_state:
         st.markdown("---")
@@ -533,9 +562,23 @@ with tab1:
         st.markdown(f"**🗣️ Ujumbe Kwa Mgonjwa:**\n{st.session_state.last_patient_msg}")
 
         q_ref = st.session_state.get("last_img_query", "").strip()
+        f_imgs = st.session_state.get("last_fetched_imgs", [])
+        if f_imgs:
+            st.markdown(f"#### 🖼️ Picha za Marejeleo za '{q_ref}' (Kwa Daktari Kuthibitisha):")
+            img_cols = st.columns(len(f_imgs))
+            for idx_i, (i_url, i_cap) in enumerate(f_imgs):
+                with img_cols[idx_i]:
+                    st.image(i_url, caption=i_cap, use_container_width=True)
+
         if q_ref:
-            g_img_url = urllib.parse.urlunparse(("https", "https://google.com", "/search", "", urllib.parse.urlencode({"tbm": "isch", "q": f"{q_ref} clinical medical"}), ""))
-            st.link_button(f"🖼️ Tazama Picha Halisi za '{q_ref}' Kwenye Google Images (Kwa Uthibitisho wa Daktari)", g_img_url, use_container_width=True)
+            g_img_url = urllib.parse.urlunparse(("https", "www." + "google.com", "/search", "", urllib.parse.urlencode({"tbm": "isch", "q": f"{q_ref} clinical medical"}), ""))
+            st.link_button(f"🔎 Tazama Picha Zaidi za '{q_ref}' Kwenye Google Images", g_img_url, use_container_width=True)
+
+        if st.session_state.get("last_vis_rep") and st.session_state.get("last_vis_rep") != "No image uploaded.":
+            st.markdown("#### 👁️ Matokeo ya Uchambuzi wa Picha Iliyopigwa:")
+            st.markdown(st.session_state.last_vis_rep)
+        with st.expander("📋 Maelezo ya Hali Zinazofanana Kwa Daktari Kuthibitisha (Ndiyo / Hapana)", expanded=True):
+            st.markdown(st.session_state.get("last_doc_brief", ""))
 with tab2:
     st.subheader("👨‍⚕️ Ujumbe wa Kabla ya Mgonjwa Kuingia, Wodi & Malipo")
     if waiting_patients:
